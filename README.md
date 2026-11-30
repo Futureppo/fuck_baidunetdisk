@@ -6,6 +6,7 @@ Windows 下用于百度网盘客户端的本地提速工具。程序在本机启
 
 ## 功能特性
 
+- 自动搜索百度网盘常见安装位置；仍找不到时提示手动输入路径，或由用户自行启动客户端，不会直接退出。
 - 只拦截 `pan.baidu.com:443`，其他 HTTPS 流量直接隧道转发，不进行中间人解密。
 - 自动生成本地 CA 证书，并安装到当前用户的 `Root` 证书存储区。
 - 自动备份并修改百度网盘客户端的代理配置，退出时恢复原配置。
@@ -17,17 +18,17 @@ Windows 下用于百度网盘客户端的本地提速工具。程序在本机启
 
 1. 程序读取或生成本地 CA，保存在 `%LOCALAPPDATA%\NetdiskSpeedup\ca.pem`。
 2. 启动本地 HTTP 代理，监听 `127.0.0.1` 的随机端口。
-3. 将 `%APPDATA%\baidu\BaiduNetdisk\users\ProxySetting.ini` 指向该本地代理，并备份原文件。
+3. 自动查找百度网盘客户端，并把客户端代理配置指向该本地代理，同时备份原文件。
 4. 把本地 CA 追加到百度网盘客户端目录下的 `cacert.pem`，使客户端信任代理签发的 `pan.baidu.com` 证书。
 5. 客户端访问 `pan.baidu.com:443` 时由代理接管并重写以下响应：
    - 提速引导接口：注入可用的提速券信息。
    - 提速券消费接口：返回指定时长的提速结果。
-6. 按回车退出、关闭控制台或收到中断信号时，关闭代理、结束百度网盘进程并恢复代理配置。
+6. 按回车退出、关闭控制台或收到中断信号时，关闭代理并恢复代理配置；自动启动模式下还会结束百度网盘进程。
 
 ## 系统要求
 
 - Windows 10 / Windows 11，64 位或 32 位系统。
-- 已安装百度网盘客户端，默认路径为 `%APPDATA%\baidu\BaiduNetdisk`。
+- 已安装百度网盘客户端。默认路径为 `%APPDATA%\baidu\BaiduNetdisk`，也支持手动指定其他安装位置。
 - 从源码构建需要 Go 1.26 或更高版本。
 
 ## 快速开始
@@ -35,9 +36,10 @@ Windows 下用于百度网盘客户端的本地提速工具。程序在本机启
 1. 从本仓库的 **Releases** 页面下载对应架构的 `NetdiskSpeedup-windows-*.exe`。
 2. 确认百度网盘客户端已安装并已登录。
 3. 双击运行程序，按提示输入提速时长（秒），直接回车使用默认的 600 秒。
-4. 首次运行时 Windows 会弹出证书安装确认，请选择“是”以信任本地 CA。
-5. 程序会自动重启百度网盘客户端。在客户端中点击提速入口并使用提速券。
-6. 使用结束后，在程序控制台直接按回车停止；程序会恢复代理配置并关闭百度网盘。
+4. 程序会自动搜索客户端。如果找不到，会提示输入安装目录或 `BaiduNetdisk.exe` 路径，也可以选择自己启动百度网盘。
+5. 首次运行时 Windows 会弹出证书安装确认，请选择“是”以信任本地 CA。
+6. 自动启动模式下程序会重启百度网盘客户端；手动模式下请自行启动客户端。如果客户端已经在运行，请完全退出后重新打开。
+7. 在客户端中点击提速入口并使用提速券。使用结束后，在程序控制台直接按回车停止；程序会恢复代理配置。
 
 如果程序异常退出导致客户端仍在使用代理，可执行：
 
@@ -54,7 +56,20 @@ NetdiskSpeedup.exe [-seconds N] [-restore]
 | 参数 | 说明 |
 | --- | --- |
 | `-seconds N` | 提速时长，单位为秒。不填写或小于等于 0 时运行时提示输入。 |
-| `-restore` | 恢复百度网盘客户端的代理配置并重新启动客户端，然后退出。 |
+| `-restore` | 恢复百度网盘客户端的代理配置；找到客户端时重新启动，找不到时只恢复配置并提示手动启动。 |
+
+## 客户端路径识别
+
+程序启动时会依次检查以下位置：
+
+1. `%APPDATA%\baidu\BaiduNetdisk\BaiduNetdisk.exe`
+2. `%LOCALAPPDATA%\BaiduNetdisk`、`%LOCALAPPDATA%\Baidu\BaiduNetdisk`、`%LOCALAPPDATA%\baidu\BaiduNetdisk`、`%LOCALAPPDATA%\Programs\BaiduNetdisk`
+3. `%ProgramFiles%`、`%ProgramFiles(x86)%`、`%ProgramW6432%` 下的 `BaiduNetdisk`、`Baidu\BaiduNetdisk` 或 `Programs\BaiduNetdisk` 目录
+
+如果仍未找到，程序不会退出，而是提供两个选项：
+
+- **输入路径**：可以粘贴安装目录或 `BaiduNetdisk.exe` 的完整路径，支持带引号的路径、`%APPDATA%` 等环境变量。
+- **自己启动百度网盘**：程序只写入代理配置和证书，不自动结束或启动客户端。此模式下如果客户端使用独立的 `cacert.pem` 且 TLS 校验失败，请重新运行并选择输入路径，以便同时更新客户端的证书链。
 
 ## 从源码构建
 
@@ -66,6 +81,7 @@ go build -trimpath -ldflags "-s -w" -o NetdiskSpeedup.exe .
 构建完成后运行：
 
 ```powershell
+go test ./...
 .\NetdiskSpeedup.exe
 ```
 
@@ -89,7 +105,7 @@ foreach ($arch in @("amd64", "arm64", "386")) {
 
 仓库包含 `.github/workflows/release.yml`。推送形如 `v1.0.0` 的标签后，GitHub Actions 会：
 
-1. 在 `windows-latest` 上分别构建 `windows/amd64`、`windows/arm64`、`windows/386`。
+1. 在 `windows-latest` 上运行路径处理测试，并分别构建 `windows/amd64`、`windows/arm64`、`windows/386`。
 2. 生成各架构的可执行文件及 SHA256 校验值。
 3. 创建对应的 GitHub Release，上传以下文件：
    - `NetdiskSpeedup-windows-amd64.exe`
@@ -111,9 +127,10 @@ git push origin v1.0.0
 | 路径 | 用途 |
 | --- | --- |
 | `%LOCALAPPDATA%\NetdiskSpeedup\ca.pem` | 本地 CA 证书与私钥。 |
-| `%APPDATA%\baidu\BaiduNetdisk\users\ProxySetting.ini` | 百度网盘客户端代理配置。 |
-| `%APPDATA%\baidu\BaiduNetdisk\users\ProxySetting.ini.speedup-backup` | 代理配置原始备份。 |
-| `%APPDATA%\baidu\BaiduNetdisk\**\cacert.pem` | 客户端证书链，会追加本地 CA。 |
+| `%LOCALAPPDATA%\NetdiskSpeedup\client-state.json` | 上次使用的客户端路径与代理配置备份，供 `-restore` 使用。 |
+| `%APPDATA%\baidu\BaiduNetdisk\users\ProxySetting.ini` | 百度网盘客户端代理配置（自定义安装时可能位于客户端目录）。 |
+| `ProxySetting.ini.speedup-backup` | 代理配置原始备份。 |
+| `cacert.pem` | 客户端证书链，会追加本地 CA。 |
 | `cacert.pem.speedup-backup` | 客户端证书链原始备份。 |
 | 当前用户 `Root` 证书存储区 | 安装本地 CA 证书。 |
 
@@ -121,9 +138,9 @@ git push origin v1.0.0
 
 ## 常见问题
 
-**提示“未找到 BaiduNetdisk.exe”**
+**提示“未在常用位置找到百度网盘客户端”**
 
-请确认百度网盘安装在默认位置 `%APPDATA%\baidu\BaiduNetdisk`，并且 `BaiduNetdisk.exe` 存在。
+程序会继续运行并询问处理方式。可以输入安装目录或 `BaiduNetdisk.exe` 的完整路径，也可以选择自己启动百度网盘。若手动启动后提速失败，通常是客户端未信任本地 CA，请重新运行并输入实际安装路径。
 
 **Windows 弹出证书安全警告**
 
@@ -131,7 +148,7 @@ git push origin v1.0.0
 
 **退出后百度网盘无法联网**
 
-可能是程序异常退出，代理配置未恢复。运行 `NetdiskSpeedup.exe -restore`，或检查 `ProxySetting.ini` 是否仍指向 `127.0.0.1`。
+可能是程序异常退出，代理配置未恢复。运行 `NetdiskSpeedup.exe -restore`，或检查 `ProxySetting.ini` 是否仍指向 `127.0.0.1`。手动模式下程序不会结束客户端，停止后需要手动退出并重新启动百度网盘。
 
 **杀毒软件报毒**
 
@@ -156,6 +173,7 @@ git push origin v1.0.0
 ├─ go.mod
 ├─ go.sum
 ├─ main.go
+├─ main_test.go
 └─ README.md
 ```
 

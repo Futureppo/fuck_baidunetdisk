@@ -49,6 +49,8 @@ const (
 
 var version = "dev"
 
+var errUserCancel = errors.New("用户取消")
+
 var stdinReader = bufio.NewReader(os.Stdin)
 
 type app struct {
@@ -63,11 +65,28 @@ type app struct {
 	ln         net.Listener
 	iniPath    string
 	iniBackup  string
+	autoLaunch bool
 	configured bool
 }
 
+type clientTarget struct {
+	root       string
+	exe        string
+	users      string
+	ini        string
+	autoLaunch bool
+}
+
+type clientState struct {
+	Exe        string `json:"exe"`
+	Root       string `json:"root"`
+	Ini        string `json:"ini"`
+	Backup     string `json:"backup"`
+	AutoLaunch bool   `json:"auto_launch"`
+}
+
 func banner() {
-	fmt.Printf("NetdiskSpeedup %s - 百度网盘无限加速下载卷工具\n", version)
+	fmt.Printf("NetdiskSpeedup %s - 百度网盘无限加速下载券工具\n", version)
 	fmt.Println("作者：Futureppo | GitHub：https://github.com/Futureppo")
 	fmt.Println()
 	fmt.Println("==================== 免责声明 ====================")
@@ -142,6 +161,10 @@ func main() {
 		return
 	}
 	if err := a.run(); err != nil {
+		if errors.Is(err, errUserCancel) {
+			fmt.Println("已取消。")
+			return
+		}
 		a.logf("错误：%v", err)
 		fmt.Println("错误：", err)
 		pause()
@@ -203,6 +226,11 @@ func (a *app) logf(format string, args ...any) {
 }
 
 func (a *app) run() error {
+	target, err := resolveClient()
+	if err != nil {
+		return err
+	}
+
 	if !a.trusted {
 		fmt.Println("本地 CA 证书尚未受信任。")
 		fmt.Println("正在将其安装到当前用户的证书存储区。")
@@ -215,10 +243,7 @@ func (a *app) run() error {
 	a.logf("CA 证书已就绪，提速时长 %d 秒", a.duration.Load())
 	a.logf("作者：Futureppo | 本工具仅供个人学习研究使用，使用风险与后果由使用者自行承担")
 
-	root, exe, users, ini := clientPaths()
-	if _, err := os.Stat(exe); err != nil {
-		return fmt.Errorf("未找到 BaiduNetdisk.exe：%s", exe)
-	}
+	root, exe, users, ini := target.root, target.exe, target.users, target.ini
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -235,7 +260,9 @@ func (a *app) run() error {
 		}
 	}
 
-	killClient()
+	if target.autoLaunch {
+		killClient()
+	}
 	if err := os.MkdirAll(users, 0o755); err != nil {
 		ln.Close()
 		return err
@@ -247,16 +274,28 @@ func (a *app) run() error {
 	appendCACerts(root, a.caPEM)
 	a.logf("客户端代理配置完成（127.0.0.1:%d）", port)
 
-	if err := startClient(exe, root); err != nil {
-		ln.Close()
-		return fmt.Errorf("启动客户端失败：%w", err)
-	}
-	a.logf("客户端已重新启动")
-
 	a.ln = ln
 	a.iniPath = ini
 	a.iniBackup = backup
+	a.autoLaunch = target.autoLaunch
 	a.configured = true
+	if err := saveClientState(target, backup); err != nil {
+		a.logf("保存客户端状态失败：%v", err)
+	}
+
+	if target.autoLaunch {
+		if err := startClient(exe, root); err != nil {
+			restoreProxyIni(ini, backup)
+			clearClientState()
+			a.configured = false
+			ln.Close()
+			return fmt.Errorf("启动客户端失败：%w", err)
+		}
+		a.logf("客户端已重新启动")
+	} else {
+		fmt.Println("请手动启动百度网盘客户端。如果客户端已经在运行，请完全退出后重新打开，使代理配置生效。")
+	}
+
 	installConsoleCloseHandler(a.shutdown)
 
 	fmt.Println()
@@ -269,7 +308,7 @@ func (a *app) run() error {
 
 func (a *app) consoleLoop() {
 	fmt.Println("输入新的提速秒数并按回车可更新时长，将在下一张提速券生效。")
-	fmt.Println("直接按回车（空行）停止：将恢复代理配置并关闭百度网盘。")
+	fmt.Println("直接按回车（空行）停止：将恢复代理配置。")
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
 	input := make(chan string)
@@ -314,9 +353,16 @@ func (a *app) shutdown() {
 			a.ln.Close()
 		}
 		if a.configured {
-			killClient()
+			if a.autoLaunch {
+				killClient()
+			}
 			restoreProxyIni(a.iniPath, a.iniBackup)
-			fmt.Println("已停止。客户端代理配置已恢复，百度网盘已关闭。")
+			clearClientState()
+			if a.autoLaunch {
+				fmt.Println("已停止。客户端代理配置已恢复，百度网盘已关闭。")
+			} else {
+				fmt.Println("已停止。客户端代理配置已恢复，请手动退出并重新启动百度网盘。")
+			}
 		}
 	})
 }
@@ -325,12 +371,159 @@ func appDir() string {
 	return filepath.Join(os.Getenv("LOCALAPPDATA"), appDirName)
 }
 
+func defaultClientRoot() string {
+	return filepath.Join(os.Getenv("APPDATA"), "baidu", "BaiduNetdisk")
+}
+
 func clientPaths() (root, exe, users, ini string) {
-	root = filepath.Join(os.Getenv("APPDATA"), "baidu", "BaiduNetdisk")
+	root = defaultClientRoot()
 	exe = filepath.Join(root, "BaiduNetdisk.exe")
 	users = filepath.Join(root, "users")
 	ini = filepath.Join(users, "ProxySetting.ini")
 	return
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func clientCandidates() []string {
+	candidates := []string{filepath.Join(defaultClientRoot(), "BaiduNetdisk.exe")}
+	for _, key := range []string{"LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
+		base := os.Getenv(key)
+		if base == "" {
+			continue
+		}
+		candidates = append(candidates,
+			filepath.Join(base, "baidu", "BaiduNetdisk", "BaiduNetdisk.exe"),
+			filepath.Join(base, "Baidu", "BaiduNetdisk", "BaiduNetdisk.exe"),
+			filepath.Join(base, "BaiduNetdisk", "BaiduNetdisk.exe"),
+			filepath.Join(base, "Programs", "BaiduNetdisk", "BaiduNetdisk.exe"),
+		)
+	}
+	return candidates
+}
+
+func newClientTarget(exe string) clientTarget {
+	root := filepath.Dir(exe)
+	_, _, users, ini := clientPaths()
+	localUsers := filepath.Join(root, "users")
+	localIni := filepath.Join(localUsers, "ProxySetting.ini")
+	if fileExists(localIni) {
+		users = localUsers
+		ini = localIni
+	}
+	return clientTarget{root: root, exe: exe, users: users, ini: ini, autoLaunch: true}
+}
+
+func cleanInputPath(value string) string {
+	value = strings.TrimSpace(value)
+	value = strings.Trim(value, "\"")
+	if value == "" {
+		return ""
+	}
+	for _, key := range []string{"APPDATA", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "USERPROFILE"} {
+		value = strings.ReplaceAll(value, "%"+key+"%", os.Getenv(key))
+		value = strings.ReplaceAll(value, "%"+strings.ToLower(key)+"%", os.Getenv(key))
+	}
+	value = os.ExpandEnv(value)
+	if strings.HasPrefix(value, "~") {
+		if home, err := os.UserHomeDir(); err == nil {
+			switch {
+			case value == "~":
+				value = home
+			case strings.HasPrefix(value, "~\\") || strings.HasPrefix(value, "~/"):
+				value = filepath.Join(home, value[2:])
+			}
+		}
+	}
+	if value == "" {
+		return ""
+	}
+	return filepath.Clean(value)
+}
+
+func promptClientExe() (string, error) {
+	for {
+		fmt.Print("请输入安装目录或 BaiduNetdisk.exe 的完整路径（直接回车返回，输入 q 退出）：")
+		line, err := stdinReader.ReadString('\n')
+		if err != nil && line == "" {
+			return "", err
+		}
+		line = cleanInputPath(line)
+		if line == "" {
+			return "", nil
+		}
+		if strings.EqualFold(line, "q") {
+			return "", errUserCancel
+		}
+		info, err := os.Stat(line)
+		if err != nil {
+			fmt.Println("路径不存在：", line)
+			continue
+		}
+		exe := line
+		if info.IsDir() {
+			exe = filepath.Join(line, "BaiduNetdisk.exe")
+		}
+		if !strings.EqualFold(filepath.Base(exe), "BaiduNetdisk.exe") {
+			fmt.Println("请选择 BaiduNetdisk.exe 或其所在目录。")
+			continue
+		}
+		if !fileExists(exe) {
+			fmt.Println("该路径下未找到 BaiduNetdisk.exe：", exe)
+			continue
+		}
+		return exe, nil
+	}
+}
+
+func resolveClient() (clientTarget, error) {
+	for _, exe := range clientCandidates() {
+		if fileExists(exe) {
+			return newClientTarget(exe), nil
+		}
+	}
+
+	root, exe, users, ini := clientPaths()
+	fmt.Println()
+	fmt.Println("未在常用位置找到百度网盘客户端。")
+	fmt.Println("默认路径：", exe)
+	fmt.Println("你可以手动指定安装路径，或自己启动百度网盘。")
+
+	for {
+		fmt.Println()
+		fmt.Println("请选择：")
+		fmt.Println("  1. 输入百度网盘安装目录或 BaiduNetdisk.exe 路径")
+		fmt.Println("  2. 我自己启动百度网盘（只配置代理和证书，不自动启动或结束客户端）")
+		fmt.Println("  q. 退出")
+		fmt.Print("请输入 [1/2/q]，直接回车选择 1：")
+		line, err := stdinReader.ReadString('\n')
+		if err != nil && strings.TrimSpace(line) == "" {
+			return clientTarget{}, errUserCancel
+		}
+		switch strings.ToLower(strings.TrimSpace(line)) {
+		case "", "1":
+			path, err := promptClientExe()
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					return clientTarget{}, errUserCancel
+				}
+				return clientTarget{}, err
+			}
+			if path == "" {
+				continue
+			}
+			return newClientTarget(path), nil
+		case "2":
+			return clientTarget{root: root, users: users, ini: ini, autoLaunch: false}, nil
+		case "q", "quit", "exit":
+			return clientTarget{}, errUserCancel
+		default:
+			fmt.Println("输入无效，请重新选择。")
+		}
+	}
 }
 
 func killClient() {
@@ -360,14 +553,69 @@ func restoreProxyIni(path, backup string) {
 	os.WriteFile(path, []byte("[proxy_setting]\r\nproxy_type=0\r\nproxy_addr=\r\nproxy_port=0\r\n"), 0o644)
 }
 
-func restoreClient() error {
-	root, exe, _, ini := clientPaths()
-	if _, err := os.Stat(exe); err != nil {
-		return fmt.Errorf("未找到 BaiduNetdisk.exe：%s", exe)
+func statePath() string {
+	return filepath.Join(appDir(), "client-state.json")
+}
+
+func saveClientState(target clientTarget, backup string) error {
+	if err := os.MkdirAll(appDir(), 0o755); err != nil {
+		return err
 	}
+	data, err := json.MarshalIndent(clientState{
+		Exe:        target.exe,
+		Root:       target.root,
+		Ini:        target.ini,
+		Backup:     backup,
+		AutoLaunch: target.autoLaunch,
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(statePath(), data, 0o600)
+}
+
+func loadClientState() (clientState, bool) {
+	data, err := os.ReadFile(statePath())
+	if err != nil {
+		return clientState{}, false
+	}
+	var st clientState
+	if err := json.Unmarshal(data, &st); err != nil || st.Ini == "" {
+		return clientState{}, false
+	}
+	return st, true
+}
+
+func clearClientState() {
+	os.Remove(statePath())
+}
+
+func restoreClient() error {
+	st, ok := loadClientState()
+	if !ok {
+		root, exe, _, ini := clientPaths()
+		st = clientState{Exe: exe, Root: root, Ini: ini, Backup: ini + ".speedup-backup"}
+	}
+	if st.Backup == "" {
+		st.Backup = st.Ini + ".speedup-backup"
+	}
+	if st.Root == "" && st.Exe != "" {
+		st.Root = filepath.Dir(st.Exe)
+	}
+
 	killClient()
-	restoreProxyIni(ini, ini+".speedup-backup")
-	return startClient(exe, root)
+	restoreProxyIni(st.Ini, st.Backup)
+
+	if st.Exe == "" || !fileExists(st.Exe) {
+		clearClientState()
+		fmt.Println("代理配置已恢复。未找到百度网盘客户端，请手动启动。")
+		return nil
+	}
+	if err := startClient(st.Exe, st.Root); err != nil {
+		return fmt.Errorf("启动客户端失败：%w", err)
+	}
+	clearClientState()
+	return nil
 }
 
 func appendCACerts(root string, caPEM []byte) {

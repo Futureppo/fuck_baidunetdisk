@@ -29,6 +29,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Test
+        if: matrix.arch == 'amd64'
+        shell: pwsh
+        run: go test ./...
+
       - name: Build
         shell: pwsh
         env:
