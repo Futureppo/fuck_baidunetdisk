@@ -1,4 +1,4 @@
-module netdiskspeedup
+module fuck_baidunetdisk
 
 go 1.26.0
 

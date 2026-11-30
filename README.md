@@ -1,4 +1,4 @@
-# NetdiskSpeedup
+# fuck_baidunetdisk
 
 Windows、macOS、Linux 下用于百度网盘客户端的本地提速工具。程序只接管 `pan.baidu.com`，重写客户端获取提速券与消费提速券的响应，让客户端按指定时长进入提速状态。
 
@@ -48,7 +48,7 @@ Windows 通过客户端代理接入本地随机端口；macOS/Linux 通过 `/etc
 
 ### Windows
 
-1. 从 **Releases** 下载 `NetdiskSpeedup-windows-*.exe`。
+1. 从 **Releases** 下载 `fuck_baidunetdisk-windows-*.exe`。
 2. 确认百度网盘客户端已安装并已登录。
 3. 双击运行，输入提速时长（秒），直接回车使用默认的 600 秒。
 4. 程序会自动搜索客户端。如果找不到，会提示输入安装目录或 `BaiduNetdisk.exe` 路径，也可以选择自己启动百度网盘。
@@ -59,8 +59,8 @@ Windows 通过客户端代理接入本地随机端口；macOS/Linux 通过 `/etc
 ### macOS
 
 ```bash
-chmod +x NetdiskSpeedup-darwin-arm64
-sudo ./NetdiskSpeedup-darwin-arm64
+chmod +x fuck_baidunetdisk-darwin-arm64
+sudo ./fuck_baidunetdisk-darwin-arm64
 ```
 
 Apple Silicon 使用 `darwin-arm64`，Intel Mac 使用 `darwin-amd64`。如果被 Gatekeeper 拦截，请在“系统设置 → 隐私与安全性”中允许运行。
@@ -70,16 +70,16 @@ Apple Silicon 使用 `darwin-arm64`，Intel Mac 使用 `darwin-amd64`。如果�
 ### Linux
 
 ```bash
-chmod +x NetdiskSpeedup-linux-amd64
-sudo ./NetdiskSpeedup-linux-amd64
+chmod +x fuck_baidunetdisk-linux-amd64
+sudo ./fuck_baidunetdisk-linux-amd64
 ```
 
-ARM64 设备使用 `NetdiskSpeedup-linux-arm64`。启动后同样请确认客户端代理为“不使用代理”。结束后按回车或 `Ctrl+C`，程序会恢复 `/etc/hosts` 并重启客户端。
+ARM64 设备使用 `fuck_baidunetdisk-linux-arm64`。启动后同样请确认客户端代理为“不使用代理”。结束后按回车或 `Ctrl+C`，程序会恢复 `/etc/hosts` 并重启客户端。
 
 ## 命令行参数
 
 ```text
-NetdiskSpeedup[.exe] [-seconds N] [-restore]
+fuck_baidunetdisk[.exe] [-seconds N] [-restore]
 ```
 
 | 参数 | 说明 |
@@ -90,7 +90,7 @@ NetdiskSpeedup[.exe] [-seconds N] [-restore]
 macOS/Linux 使用 `-restore` 时同样需要 `sudo`：
 
 ```bash
-sudo ./NetdiskSpeedup-linux-amd64 -restore
+sudo ./fuck_baidunetdisk-linux-amd64 -restore
 ```
 
 ## 客户端路径
@@ -118,10 +118,10 @@ sudo ./NetdiskSpeedup-linux-amd64 -restore
 ```bash
 go mod download
 go test ./...
-go build -trimpath -ldflags "-s -w" -o NetdiskSpeedup .
+go build -trimpath -ldflags "-s -w" -o fuck_baidunetdisk .
 ```
 
-Windows 下输出文件建议命名为 `NetdiskSpeedup.exe`。
+Windows 下输出文件建议命名为 `fuck_baidunetdisk.exe`。
 
 ## 交叉编译
 
@@ -150,7 +150,7 @@ $targets = @(
 foreach ($t in $targets) {
     $env:GOOS = $t[0]
     $env:GOARCH = $t[1]
-    $out = "NetdiskSpeedup-$($t[0])-$($t[1])$($t[2])"
+    $out = "fuck_baidunetdisk-$($t[0])-$($t[1])$($t[2])"
     go build -trimpath -buildvcs=false `
         -ldflags "-s -w -X main.version=dev" `
         -o $out .
@@ -163,13 +163,13 @@ foreach ($t in $targets) {
 
 | 文件 | 平台 |
 | --- | --- |
-| `NetdiskSpeedup-windows-amd64.exe` | Windows x64 |
-| `NetdiskSpeedup-windows-arm64.exe` | Windows ARM64 |
-| `NetdiskSpeedup-windows-386.exe` | Windows 32 位 |
-| `NetdiskSpeedup-darwin-amd64` | macOS Intel |
-| `NetdiskSpeedup-darwin-arm64` | macOS Apple Silicon |
-| `NetdiskSpeedup-linux-amd64` | Linux x64 |
-| `NetdiskSpeedup-linux-arm64` | Linux ARM64 |
+| `fuck_baidunetdisk-windows-amd64.exe` | Windows x64 |
+| `fuck_baidunetdisk-windows-arm64.exe` | Windows ARM64 |
+| `fuck_baidunetdisk-windows-386.exe` | Windows 32 位 |
+| `fuck_baidunetdisk-darwin-amd64` | macOS Intel |
+| `fuck_baidunetdisk-darwin-arm64` | macOS Apple Silicon |
+| `fuck_baidunetdisk-linux-amd64` | Linux x64 |
+| `fuck_baidunetdisk-linux-arm64` | Linux ARM64 |
 | `SHA256SUMS.txt` | 所有产物的 SHA256 校验值 |
 
 发布新版本：
@@ -187,8 +187,8 @@ git push origin v1.0.0
 
 | 路径 | 用途 |
 | --- | --- |
-| `%LOCALAPPDATA%\NetdiskSpeedup\ca.pem` | 本地 CA 证书与私钥。 |
-| `%LOCALAPPDATA%\NetdiskSpeedup\client-state.json` | 上次使用的客户端路径与代理配置备份，供 `-restore` 使用。 |
+| `%LOCALAPPDATA%\fuck_baidunetdisk\ca.pem` | 本地 CA 证书与私钥。 |
+| `%LOCALAPPDATA%\fuck_baidunetdisk\client-state.json` | 上次使用的客户端路径与代理配置备份，供 `-restore` 使用。 |
 | `%APPDATA%\baidu\BaiduNetdisk\users\ProxySetting.ini` | 百度网盘客户端代理配置（自定义安装时可能位于客户端目录）。 |
 | `ProxySetting.ini.speedup-backup` | 代理配置原始备份。 |
 | `cacert.pem` | 客户端证书链，会追加本地 CA。 |
@@ -199,37 +199,37 @@ git push origin v1.0.0
 
 | 路径 | 用途 |
 | --- | --- |
-| `/etc/hosts` | 写入 `# netdiskspeedup begin/end` 标记，把 `pan.baidu.com` 指向 `127.0.0.1` 和 `::1`。 |
-| `/etc/hosts.netdiskspeedup.bak` | `/etc/hosts` 原始备份。 |
-| `~/.netdiskspeedup/ca.pem` | 本地 CA 证书与私钥；使用 `sudo` 时通常位于 `/root/.netdiskspeedup`。 |
-| `~/.netdiskspeedup/ca-cert.pem` | macOS 安装到系统钥匙串时使用的 CA 证书文件。 |
+| `/etc/hosts` | 写入 `# fuck_baidunetdisk begin/end` 标记，把 `pan.baidu.com` 指向 `127.0.0.1` 和 `::1`。 |
+| `/etc/hosts.fuck_baidunetdisk.bak` | `/etc/hosts` 原始备份。 |
+| `~/.fuck_baidunetdisk/ca.pem` | 本地 CA 证书与私钥；使用 `sudo` 时通常位于 `/root/.fuck_baidunetdisk`。 |
+| `~/.fuck_baidunetdisk/ca-cert.pem` | macOS 安装到系统钥匙串时使用的 CA 证书文件。 |
 | `/Library/Keychains/System.keychain` | macOS 系统证书信任区。 |
-| `/usr/local/share/ca-certificates/netdiskspeedup.crt` | Linux 系统 CA 文件。 |
+| `/usr/local/share/ca-certificates/fuck_baidunetdisk.crt` | Linux 系统 CA 文件。 |
 | 客户端 `resources/cacert.pem` | 客户端证书链，会追加本地 CA，并保留 `.speedup-backup` 备份。 |
 
 ## 清理
 
 Windows：
 
-1. 执行 `NetdiskSpeedup.exe -restore`。
-2. 从“管理用户证书”中删除 `NetdiskSpeedup Local CA`。
-3. 删除 `%LOCALAPPDATA%\NetdiskSpeedup`。
+1. 执行 `fuck_baidunetdisk.exe -restore`。
+2. 从“管理用户证书”中删除 `fuck_baidunetdisk Local CA`。
+3. 删除 `%LOCALAPPDATA%\fuck_baidunetdisk`。
 
 macOS：
 
 ```bash
-sudo ./NetdiskSpeedup-darwin-arm64 -restore
-sudo security delete-certificate -c "NetdiskSpeedup Local CA" /Library/Keychains/System.keychain
-sudo rm -rf /root/.netdiskspeedup
+sudo ./fuck_baidunetdisk-darwin-arm64 -restore
+sudo security delete-certificate -c "fuck_baidunetdisk Local CA" /Library/Keychains/System.keychain
+sudo rm -rf /root/.fuck_baidunetdisk
 ```
 
 Linux：
 
 ```bash
-sudo ./NetdiskSpeedup-linux-amd64 -restore
-sudo rm -f /usr/local/share/ca-certificates/netdiskspeedup.crt
+sudo ./fuck_baidunetdisk-linux-amd64 -restore
+sudo rm -f /usr/local/share/ca-certificates/fuck_baidunetdisk.crt
 sudo update-ca-certificates
-sudo rm -rf /root/.netdiskspeedup
+sudo rm -rf /root/.fuck_baidunetdisk
 ```
 
 ## 常见问题

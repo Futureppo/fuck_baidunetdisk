@@ -1,4 +1,4 @@
-name: Release
+name: fuck_baidunetdisk Release
 
 on:
   push:
@@ -60,7 +60,7 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           $version = $env:GITHUB_REF_NAME
-          $out = "NetdiskSpeedup-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}"
+          $out = "fuck_baidunetdisk-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}"
           go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" -o $out .
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $out).Hash.ToLower()
           "$hash  $out" | Set-Content -Encoding ascii -LiteralPath "$out.sha256"
@@ -68,10 +68,10 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NetdiskSpeedup-${{ matrix.os }}-${{ matrix.arch }}
+          name: fuck_baidunetdisk-${{ matrix.os }}-${{ matrix.arch }}
           path: |
-            NetdiskSpeedup-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
-            NetdiskSpeedup-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}.sha256
+            fuck_baidunetdisk-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
+            fuck_baidunetdisk-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -102,5 +102,5 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            dist/NetdiskSpeedup-*
+            dist/fuck_baidunetdisk-*
             dist/SHA256SUMS.txt

@@ -42,8 +42,8 @@ const (
 	maxRewriteBody   = 8 << 20
 	guideFakeID      = "9000000001"
 	guideFakeEndTime = 1893456000
-	hostsMarkerBegin = "# netdiskspeedup begin"
-	hostsMarkerEnd   = "# netdiskspeedup end"
+	hostsMarkerBegin = "# fuck_baidunetdisk begin"
+	hostsMarkerEnd   = "# fuck_baidunetdisk end"
 )
 
 var version = "dev"
@@ -76,7 +76,7 @@ type app struct {
 }
 
 func banner() {
-	fmt.Printf("NetdiskSpeedup %s - 百度网盘提速工具（macOS/Linux）\n", version)
+	fmt.Printf("fuck_baidunetdisk %s - 百度网盘提速工具（macOS/Linux）\n", version)
 	fmt.Println("作者：Futureppo | GitHub：https://github.com/Futureppo")
 	fmt.Println()
 	fmt.Println("==================== 免责声明 ====================")
@@ -94,7 +94,7 @@ func banner() {
 func main() {
 	banner()
 	if os.Geteuid() != 0 {
-		fmt.Println("请使用 sudo 运行，例如：sudo ./netdiskspeedup")
+		fmt.Println("请使用 sudo 运行，例如：sudo ./fuck_baidunetdisk")
 		return
 	}
 
@@ -148,7 +148,7 @@ func newApp(duration int) (*app, error) {
 	a := &app{}
 	a.duration.Store(int64(duration))
 	a.hostsPath = "/etc/hosts"
-	a.hostsBackup = "/etc/hosts.netdiskspeedup.bak"
+	a.hostsBackup = "/etc/hosts.fuck_baidunetdisk.bak"
 
 	caCert, caKey, caPEM, err := ensureCA()
 	if err != nil {
@@ -803,7 +803,7 @@ func appDir() string {
 	if home == "" {
 		home = "."
 	}
-	return filepath.Join(home, ".netdiskspeedup")
+	return filepath.Join(home, ".fuck_baidunetdisk")
 }
 
 func ensureCA() (*x509.Certificate, crypto.Signer, []byte, error) {
@@ -824,7 +824,7 @@ func ensureCA() (*x509.Certificate, crypto.Signer, []byte, error) {
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "NetdiskSpeedup Local CA", Organization: []string{"Futureppo"}},
+		Subject:               pkix.Name{CommonName: "fuck_baidunetdisk Local CA", Organization: []string{"Futureppo"}},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().AddDate(10, 0, 0),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,

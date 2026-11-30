@@ -57,7 +57,7 @@ func platformInstallCA(caPEM []byte, c clientInfo) error {
 		_ = appendCACert(filepath.Join(c.Resources, "cacert.pem"), caPEM)
 	}
 
-	certPath := "/usr/local/share/ca-certificates/netdiskspeedup.crt"
+	certPath := "/usr/local/share/ca-certificates/fuck_baidunetdisk.crt"
 	if err := os.MkdirAll(filepath.Dir(certPath), 0o755); err != nil {
 		return err
 	}
@@ -74,7 +74,7 @@ func platformInstallCA(caPEM []byte, c clientInfo) error {
 	if u, lookupErr := user.Lookup(invokingUser()); lookupErr == nil {
 		nssdb := filepath.Join(u.HomeDir, ".pki", "nssdb")
 		if _, statErr := os.Stat(nssdb); statErr == nil {
-			exec.Command("certutil", "-d", "sql:"+nssdb, "-A", "-t", "C,,", "-n", "NetdiskSpeedup Local CA", "-i", certPath).Run()
+			exec.Command("certutil", "-d", "sql:"+nssdb, "-A", "-t", "C,,", "-n", "fuck_baidunetdisk Local CA", "-i", certPath).Run()
 		}
 	}
 	return nil

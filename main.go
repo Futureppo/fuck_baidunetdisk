@@ -41,7 +41,7 @@ import (
 const (
 	clientHost       = "pan.baidu.com"
 	defaultSeconds   = 600
-	appDirName       = "NetdiskSpeedup"
+	appDirName       = "fuck_baidunetdisk"
 	maxRewriteBody   = 8 << 20
 	guideFakeID      = "9000000001"
 	guideFakeEndTime = 1893456000
@@ -86,7 +86,7 @@ type clientState struct {
 }
 
 func banner() {
-	fmt.Printf("NetdiskSpeedup %s - 百度网盘无限加速下载券工具\n", version)
+	fmt.Printf("fuck_baidunetdisk %s - 百度网盘无限加速下载券工具\n", version)
 	fmt.Println("作者：Futureppo | GitHub：https://github.com/Futureppo")
 	fmt.Println()
 	fmt.Println("==================== 免责声明 ====================")
@@ -134,7 +134,7 @@ func main() {
 	seconds := flag.Int("seconds", 0, "提速时长（秒），不填写则运行时提示输入")
 	restore := flag.Bool("restore", false, "恢复客户端代理配置后退出")
 	flag.Usage = func() {
-		fmt.Println("用法：NetdiskSpeedup [参数]")
+		fmt.Println("用法：fuck_baidunetdisk [参数]")
 		fmt.Println("参数：")
 		flag.PrintDefaults()
 	}
@@ -662,7 +662,7 @@ func ensureCA() (*x509.Certificate, crypto.Signer, []byte, bool, error) {
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "NetdiskSpeedup Local CA", Organization: []string{"Futureppo"}},
+		Subject:               pkix.Name{CommonName: "fuck_baidunetdisk Local CA", Organization: []string{"Futureppo"}},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().AddDate(10, 0, 0),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,
