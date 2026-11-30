@@ -1,8 +1,10 @@
 # Build output
 *.exe
-*.exe.sha256
+*.sha256
 /dist/
 /build/
+/NetdiskSpeedup
+/NetdiskSpeedup-*
 
 # Go
 *.test

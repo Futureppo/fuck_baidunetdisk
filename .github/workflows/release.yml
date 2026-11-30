@@ -10,15 +10,33 @@ permissions:
 
 jobs:
   build:
-    name: Build windows/${{ matrix.arch }}
+    name: Build ${{ matrix.os }}/${{ matrix.arch }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        arch:
-          - amd64
-          - arm64
-          - "386"
+        include:
+          - os: windows
+            arch: amd64
+            ext: .exe
+          - os: windows
+            arch: arm64
+            ext: .exe
+          - os: windows
+            arch: "386"
+            ext: .exe
+          - os: darwin
+            arch: amd64
+            ext: ""
+          - os: darwin
+            arch: arm64
+            ext: ""
+          - os: linux
+            arch: amd64
+            ext: ""
+          - os: linux
+            arch: arm64
+            ext: ""
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,19 +48,19 @@ jobs:
           cache: true
 
       - name: Test
-        if: matrix.arch == 'amd64'
+        if: matrix.os == 'windows' && matrix.arch == 'amd64'
         shell: pwsh
         run: go test ./...
 
       - name: Build
         shell: pwsh
         env:
-          GOOS: windows
+          GOOS: ${{ matrix.os }}
           GOARCH: ${{ matrix.arch }}
           CGO_ENABLED: "0"
         run: |
           $version = $env:GITHUB_REF_NAME
-          $out = "NetdiskSpeedup-windows-${{ matrix.arch }}.exe"
+          $out = "NetdiskSpeedup-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}"
           go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" -o $out .
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $out).Hash.ToLower()
           "$hash  $out" | Set-Content -Encoding ascii -LiteralPath "$out.sha256"
@@ -50,10 +68,10 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NetdiskSpeedup-windows-${{ matrix.arch }}
+          name: NetdiskSpeedup-${{ matrix.os }}-${{ matrix.arch }}
           path: |
-            NetdiskSpeedup-windows-${{ matrix.arch }}.exe
-            NetdiskSpeedup-windows-${{ matrix.arch }}.exe.sha256
+            NetdiskSpeedup-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
+            NetdiskSpeedup-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -84,5 +102,5 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            dist/*.exe
+            dist/NetdiskSpeedup-*
             dist/SHA256SUMS.txt
