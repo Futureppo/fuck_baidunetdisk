@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Build ${{ matrix.os }}/${{ matrix.arch }}
+    name: Build ${{ matrix.os }}/${{ matrix.label }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -18,24 +18,31 @@ jobs:
         include:
           - os: windows
             arch: amd64
-            ext: .exe
-          - os: windows
-            arch: arm64
+            label: x64
             ext: .exe
           - os: windows
             arch: "386"
+            label: x86
+            ext: .exe
+          - os: windows
+            arch: arm64
+            label: arm64
             ext: .exe
           - os: darwin
             arch: amd64
+            label: x64
             ext: ""
           - os: darwin
             arch: arm64
+            label: arm64
             ext: ""
           - os: linux
             arch: amd64
+            label: x64
             ext: ""
           - os: linux
             arch: arm64
+            label: arm64
             ext: ""
     steps:
       - name: Checkout
@@ -60,7 +67,7 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           $version = $env:GITHUB_REF_NAME
-          $out = "fuck_baidunetdisk-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}"
+          $out = "fuck_baidunetdisk-${{ matrix.os }}-${{ matrix.label }}${{ matrix.ext }}"
           go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" -o $out .
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $out).Hash.ToLower()
           "$hash  $out" | Set-Content -Encoding ascii -LiteralPath "$out.sha256"
@@ -68,10 +75,10 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: fuck_baidunetdisk-${{ matrix.os }}-${{ matrix.arch }}
+          name: fuck_baidunetdisk-${{ matrix.os }}-${{ matrix.label }}
           path: |
-            fuck_baidunetdisk-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
-            fuck_baidunetdisk-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}.sha256
+            fuck_baidunetdisk-${{ matrix.os }}-${{ matrix.label }}${{ matrix.ext }}
+            fuck_baidunetdisk-${{ matrix.os }}-${{ matrix.label }}${{ matrix.ext }}.sha256
           if-no-files-found: error
           retention-days: 7
 
