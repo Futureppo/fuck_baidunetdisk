@@ -40,7 +40,7 @@
 7. **无担保**：本工具按“现状”提供，不保证可用性、稳定性、安全性或适用性，不提供任何明示或暗示的担保，也不承诺修复问题或持续更新。
 8. **责任限制**：在适用法律允许的最大范围内，作者及贡献者不对因使用本工具导致的账号损失、数据丢失、设备损坏、收益损失或其他任何直接或间接损失负责。
 9. **使用确认**：程序启动时会展示本声明并要求输入“同意”或 `y` 确认；未确认将直接退出。继续使用视为你已阅读、理解并同意本声明。
-10. **清理义务**：停止使用后，请按“配置与清理”章节执行 `-restore` 并移除本地 CA 证书、相关目录和备份文件，避免残留配置影响后续使用。
+10. **清理义务**：停止使用后，请按“配置与清理”章节执行 `-uninstall` 完成运行时恢复、证书信任移除和状态清理，避免残留配置影响后续使用。
 
 ---
 
@@ -67,7 +67,10 @@
 
 ## 使用
 
-首次运行会显示完整免责声明，必须输入“同意”或 `y` 并回车才会继续，其他输入将直接退出。使用 `-restore` 恢复配置时不需要确认。
+首次运行会显示完整免责声明，必须输入“同意”或 `y` 并回车才会继续，其他输入将直接退出。使用 `-restore` 恢复配置时不需要确认；`-uninstall` 默认需要交互确认，脚本中可加 `-yes` 跳过。
+
+> [!NOTE]
+> 程序会记录完整请求 URI 和错误响应正文用于诊断。日志可能包含账号标识、签名参数和文件信息，提交 Issue 前请自行脱敏或删除敏感内容。
 
 ### Windows
 
@@ -101,19 +104,27 @@ ARM64 设备使用 `fuck_baidunetdisk-linux-arm64`。启动后同样请将客户
 ## 命令行参数
 
 ```text
-fuck_baidunetdisk[.exe] [-seconds N] [-restore]
+fuck_baidunetdisk[.exe] [-seconds N] [-restore] [-uninstall [-yes]] [-force-hosts-backup]
 ```
 
 | 参数 | 说明 |
 | --- | --- |
 | `-seconds N` | 提速时长，单位为秒；不填写或小于等于 0 时运行时提示输入。 |
-| `-restore` | 恢复代理配置或 `/etc/hosts`，并重启客户端；找不到客户端时只恢复配置并提示手动启动。 |
+| `-restore` | 恢复本次运行记录的代理配置或 `/etc/hosts`，并仅在客户端原先正在运行且为自动模式时重启客户端。 |
+| `-uninstall` | 完整卸载：恢复运行时配置，移除本工具安装的系统/客户端证书信任与追加块，删除 CA、操作记录和备份。 |
+| `-yes` | 配合 `-uninstall` 跳过交互确认，供脚本使用。 |
+| `-force-hosts-backup` | 仅 Unix 可用：显式使用 `/etc/hosts.fuck_baidunetdisk.bak` 覆盖当前 hosts，会丢弃之后的修改；默认绝不使用。 |
 
-macOS/Linux 使用 `-restore` 时同样需要 `sudo`：
+macOS/Linux 使用 `-restore` 或 `-uninstall` 时同样需要 `sudo`：
 
 ```bash
 sudo ./fuck_baidunetdisk-linux-x64 -restore
+sudo ./fuck_baidunetdisk-linux-x64 -uninstall
 ```
+
+程序同一时间只允许一个实例运行；`-restore` 和 `-uninstall` 也使用同一把锁，发现实例占用时会拒绝执行。
+
+退出码：`0` 成功；`1` 初始化或运行失败且已回滚；`2` 恢复或卸载不完整，配置或信任仍处于修改状态；`3` 配置已恢复但客户端重启失败。
 
 ## 客户端路径
 
@@ -132,11 +143,13 @@ sudo ./fuck_baidunetdisk-linux-x64 -restore
 - 客户端目录下的 `cacert.pem`：追加本地 CA，保留 `.speedup-backup` 备份。
 - 当前用户 `Root` 证书存储区：安装 `fuck_baidunetdisk Local CA`。
 
-清理：
+清理（推荐）：
 
-1. 执行 `fuck_baidunetdisk.exe -restore`。
-2. 从“管理用户证书”中删除 `fuck_baidunetdisk Local CA`。
-3. 删除 `%LOCALAPPDATA%\fuck_baidunetdisk`。
+1. 执行 `fuck_baidunetdisk.exe -uninstall` 并按提示确认；脚本中可使用 `-uninstall -yes`。
+2. 该命令会恢复代理配置、移除客户端 `cacert.pem` 中追加的 CA 块、删除当前用户 `Root` 证书存储区中的 `fuck_baidunetdisk Local CA`，并删除 `%LOCALAPPDATA%\fuck_baidunetdisk`。
+3. 如曾手动修改过配置，`-uninstall` 只移除本工具添加的内容，不会覆盖你后来新增的设置。
+
+如无法运行程序，可手动恢复 `ProxySetting.ini`、从“管理用户证书”中删除 `fuck_baidunetdisk Local CA`，并删除 `%LOCALAPPDATA%\fuck_baidunetdisk`。
 
 ### macOS / Linux
 
@@ -147,18 +160,26 @@ sudo ./fuck_baidunetdisk-linux-x64 -restore
 - `~/.fuck_baidunetdisk/`：本地 CA 与证书文件；使用 `sudo` 时位于 root 用户家目录，macOS 通常为 `/var/root/.fuck_baidunetdisk`，Linux 通常为 `/root/.fuck_baidunetdisk`。
 - macOS 系统钥匙串或 Linux 系统 CA 目录：安装 `fuck_baidunetdisk Local CA`。
 
-清理：
+清理（推荐使用完整卸载）：
 
 ```bash
 # macOS
-sudo ./fuck_baidunetdisk-darwin-arm64 -restore
-sudo security delete-certificate -c "fuck_baidunetdisk Local CA" /Library/Keychains/System.keychain
-sudo rm -rf /var/root/.fuck_baidunetdisk
+sudo ./fuck_baidunetdisk-darwin-arm64 -uninstall
+
+# Linux
+sudo ./fuck_baidunetdisk-linux-x64 -uninstall
 ```
 
+`-uninstall` 会恢复 hosts、移除客户端 `cacert.pem` 中追加的 CA 块，并从 macOS 系统钥匙串或 Linux 系统 CA/NSS 中删除本工具的证书，最后删除 CA、操作记录和备份。失败时会保留操作记录与私钥以便重试并返回非零。
+
+如无法运行程序，可手动恢复 `/etc/hosts` 中的标记块，并执行：
+
 ```bash
+# macOS
+sudo security delete-certificate -c "fuck_baidunetdisk Local CA" /Library/Keychains/System.keychain
+sudo rm -rf /var/root/.fuck_baidunetdisk
+
 # Linux
-sudo ./fuck_baidunetdisk-linux-x64 -restore
 sudo rm -f /usr/local/share/ca-certificates/fuck_baidunetdisk.crt
 sudo update-ca-certificates
 sudo rm -rf /root/.fuck_baidunetdisk
@@ -184,7 +205,11 @@ Windows 会进入路径选择流程。macOS 请确认 App 位于 `/Applications`
 
 **退出后配置没有恢复**
 
-执行 `-restore`。Windows 会恢复 `ProxySetting.ini`；macOS/Linux 会移除 `/etc/hosts` 中的标记并重启客户端。
+执行 `-restore`。程序会读取本次操作记录并按记录恢复代理配置或 `/etc/hosts`；恢复失败时不会打印成功，会保留操作记录并返回非零，可重试。若配置已恢复但客户端重启失败，退出码为 `3`，可手动启动客户端或再次执行 `-restore`。
+
+**hosts 标记损坏**
+
+程序检测到 begin/end 标记不配对、重复或顺序错误时会中止并保持 `/etc/hosts` 不变。确认需要丢弃后续修改后，才可使用 `-force-hosts-backup` 按备份覆盖。
 
 **安全软件告警**
 

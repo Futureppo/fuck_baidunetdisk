@@ -40,7 +40,7 @@
 7. **No warranty**: This tool is provided "as is" without warranties of availability, stability, security, or fitness for any purpose, whether express or implied. No commitment is made to fix issues or provide ongoing updates.
 8. **Limitation of liability**: To the maximum extent permitted by applicable law, the author and contributors are not liable for account loss, data loss, device damage, loss of profits, or any other direct or indirect loss caused by using this tool.
 9. **Acceptance**: The program displays this disclaimer at startup and requires you to type `同意` or `y` to confirm; otherwise it exits. Continued use means you have read, understood, and agreed to this disclaimer.
-10. **Cleanup obligation**: After you stop using the tool, follow the "Configuration and cleanup" section to run `-restore`, and remove the local CA certificate, related directories, and backup files to avoid leftover configuration affecting future use.
+10. **Cleanup obligation**: After you stop using the tool, follow the "Configuration and cleanup" section to run `-uninstall`, which restores runtime configuration, removes certificate trust, and deletes state to avoid leftover configuration affecting future use.
 
 ---
 
@@ -66,7 +66,10 @@ In practice, a single acceleration ticket slows down after about 5 minutes of do
 
 ## Usage
 
-On first launch, the full disclaimer is shown. You must type `同意` (the Chinese word for "I agree") or `y` and press Enter to continue; any other input exits. `-restore` does not require confirmation.
+On first launch, the full disclaimer is shown. You must type `同意` (the Chinese word for "I agree") or `y` and press Enter to continue; any other input exits. `-restore` does not require confirmation; `-uninstall` asks for confirmation unless `-yes` is given.
+
+> [!NOTE]
+> The program logs complete request URIs and error response bodies for diagnostics. Logs may contain account identifiers, signing parameters, and file information. Redact or remove sensitive data before posting an Issue.
 
 ### Windows
 
@@ -100,19 +103,27 @@ Use `fuck_baidunetdisk-linux-arm64` on ARM64 devices. After launch, also set the
 ## Command-line options
 
 ```text
-fuck_baidunetdisk[.exe] [-seconds N] [-restore]
+fuck_baidunetdisk[.exe] [-seconds N] [-restore] [-uninstall [-yes]] [-force-hosts-backup]
 ```
 
 | Option | Description |
 | --- | --- |
 | `-seconds N` | Acceleration duration in seconds. If omitted or less than or equal to 0, you will be prompted at runtime. |
-| `-restore` | Restore the proxy configuration or `/etc/hosts` and restart the client. If the client cannot be found, only restore the configuration and prompt for manual launch. |
+| `-restore` | Restore the proxy configuration or `/etc/hosts` recorded for this run. The client is restarted only if it was originally running and auto-launch is enabled. |
+| `-uninstall` | Full uninstall: restore runtime configuration, remove this tool's system/client certificate trust and appended blocks, then delete the CA, operation journal, and backups. |
+| `-yes` | Skip the interactive confirmation with `-uninstall`, for scripts. |
+| `-force-hosts-backup` | Unix only: explicitly overwrite the current hosts with `/etc/hosts.fuck_baidunetdisk.bak`, discarding later edits. Never used by default. |
 
-`-restore` also requires `sudo` on macOS/Linux:
+`-restore` and `-uninstall` also require `sudo` on macOS/Linux:
 
 ```bash
 sudo ./fuck_baidunetdisk-linux-x64 -restore
+sudo ./fuck_baidunetdisk-linux-x64 -uninstall
 ```
+
+Only one instance may run at a time; `-restore` and `-uninstall` share the same lock and refuse to run while another instance holds it.
+
+Exit codes: `0` success; `1` initialization/run failure with rollback or no external changes; `2` restore/uninstall incomplete, with configuration or trust still modified; `3` configuration restored but the client failed to restart.
 
 ## Client paths
 
@@ -131,11 +142,13 @@ The following locations are involved:
 - `cacert.pem` in the client directory: the local CA is appended, with a `.speedup-backup` backup.
 - The current user's `Root` certificate store: installs `fuck_baidunetdisk Local CA`.
 
-Cleanup:
+Cleanup (recommended):
 
-1. Run `fuck_baidunetdisk.exe -restore`.
-2. Remove `fuck_baidunetdisk Local CA` from "Manage user certificates".
-3. Delete `%LOCALAPPDATA%\fuck_baidunetdisk`.
+1. Run `fuck_baidunetdisk.exe -uninstall` and confirm; use `-uninstall -yes` in scripts.
+2. It restores the proxy configuration, removes the CA block appended to the client `cacert.pem`, deletes `fuck_baidunetdisk Local CA` from the current user's `Root` store, and deletes `%LOCALAPPDATA%\fuck_baidunetdisk`.
+3. Only content added by this tool is removed; settings you added later are preserved.
+
+If the program cannot run, restore `ProxySetting.ini` manually, remove `fuck_baidunetdisk Local CA` from "Manage user certificates", and delete `%LOCALAPPDATA%\fuck_baidunetdisk`.
 
 ### macOS / Linux
 
@@ -146,18 +159,26 @@ The following locations are involved:
 - `~/.fuck_baidunetdisk/`: local CA and certificate files. When run with `sudo`, this is under root's home directory: usually `/var/root/.fuck_baidunetdisk` on macOS and `/root/.fuck_baidunetdisk` on Linux.
 - macOS System Keychain or the Linux system CA directory: installs `fuck_baidunetdisk Local CA`.
 
-Cleanup:
+Cleanup (full uninstall recommended):
 
 ```bash
 # macOS
-sudo ./fuck_baidunetdisk-darwin-arm64 -restore
-sudo security delete-certificate -c "fuck_baidunetdisk Local CA" /Library/Keychains/System.keychain
-sudo rm -rf /var/root/.fuck_baidunetdisk
+sudo ./fuck_baidunetdisk-darwin-arm64 -uninstall
+
+# Linux
+sudo ./fuck_baidunetdisk-linux-x64 -uninstall
 ```
 
+`-uninstall` restores hosts, removes the CA block appended to the client `cacert.pem`, removes this tool's certificate from the macOS System Keychain or the Linux system CA/NSS stores, and deletes the CA, journal, and backups. On failure it keeps the journal and private key so you can retry, and exits non-zero.
+
+If the program cannot run, restore the marker block in `/etc/hosts` and run:
+
 ```bash
+# macOS
+sudo security delete-certificate -c "fuck_baidunetdisk Local CA" /Library/Keychains/System.keychain
+sudo rm -rf /var/root/.fuck_baidunetdisk
+
 # Linux
-sudo ./fuck_baidunetdisk-linux-x64 -restore
 sudo rm -f /usr/local/share/ca-certificates/fuck_baidunetdisk.crt
 sudo update-ca-certificates
 sudo rm -rf /root/.fuck_baidunetdisk
@@ -183,7 +204,11 @@ Windows enters a path selection flow. On macOS, make sure the app is in `/Applic
 
 **The configuration was not restored after exit**
 
-Run `-restore`. Windows restores `ProxySetting.ini`; macOS/Linux remove the markers from `/etc/hosts` and restart the client.
+Run `-restore`. It reads the operation journal and restores the proxy configuration or `/etc/hosts`. On failure it never prints success, keeps the journal, and exits non-zero so you can retry. If configuration was restored but the client failed to restart, the exit code is `3`; start the client manually or run `-restore` again.
+
+**Damaged hosts markers**
+
+If the `begin`/`end` markers are unpaired, duplicated, or out of order, the program aborts and leaves `/etc/hosts` unchanged. Only use `-force-hosts-backup` after confirming you accept discarding later edits.
 
 **Security software warnings**
 

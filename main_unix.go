@@ -4,28 +4,20 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/hex"
-	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,22 +25,12 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/net/http2"
+
+	"fuck_baidunetdisk/internal/filetxn"
+	"fuck_baidunetdisk/internal/opstate"
 )
-
-const (
-	clientHost       = "pan.baidu.com"
-	defaultSeconds   = 600
-	maxRewriteBody   = 8 << 20
-	guideFakeID      = "9000000001"
-	guideFakeEndTime = 1893456000
-	hostsMarkerBegin = "# fuck_baidunetdisk begin"
-	hostsMarkerEnd   = "# fuck_baidunetdisk end"
-)
-
-var version = "dev"
-
-var stdinReader = bufio.NewReader(os.Stdin)
 
 type clientInfo struct {
 	Root      string
@@ -72,7 +54,14 @@ type app struct {
 	hostsBackup string
 	servers     []*http.Server
 	listeners   []net.Listener
+	pool        *LimitPool
 	shutOnce    sync.Once
+	shutdownErr error
+	store       *opstate.Store
+	procs       ProcessManager
+	trust       TrustManager
+	wasRunning  bool
+	startedOK   bool
 }
 
 func banner() {
@@ -86,24 +75,49 @@ func banner() {
 }
 
 func main() {
+	os.Exit(runMain())
+}
+
+func runMain() int {
 	banner()
 	if os.Geteuid() != 0 {
 		fmt.Println("请使用 sudo 运行，例如：sudo ./fuck_baidunetdisk")
-		return
+		return ExitFailure
 	}
 
 	seconds := flag.Int("seconds", 0, "提速时长（秒），不填写则运行时提示输入")
 	restore := flag.Bool("restore", false, "恢复 hosts 并重启客户端后退出")
+	uninstall := flag.Bool("uninstall", false, "恢复配置并移除本工具安装的证书、状态和备份")
+	yes := flag.Bool("yes", false, "配合 -uninstall 跳过交互确认")
+	forceHosts := flag.Bool("force-hosts-backup", false, "用 hosts 备份覆盖当前 hosts（会丢弃后续修改）")
 	flag.Parse()
 
-	if *restore {
-		restoreAll()
-		return
+	if *uninstall {
+		return runUninstallUnix(*yes)
 	}
-
+	if *restore {
+		return runRestoreUnix(*forceHosts)
+	}
 	if !requireConsent() {
 		fmt.Println("未同意免责声明，已退出。")
-		return
+		return ExitFailure
+	}
+
+	lock, err := AcquireLock("system")
+	if err != nil {
+		if errors.Is(err, ErrLocked) {
+			fmt.Println("已有一个实例在运行，请先退出该实例。")
+		} else {
+			fmt.Println("获取单实例锁失败：", err)
+		}
+		return ExitFailure
+	}
+	defer lock.Release()
+
+	if err := prepareStateUnix(); err != nil {
+		fmt.Println("恢复上次未完成操作失败：", err)
+		pause()
+		return ExitIncomplete
 	}
 
 	duration := *seconds
@@ -115,41 +129,26 @@ func main() {
 	if err != nil {
 		fmt.Println("初始化失败：", err)
 		pause()
-		return
+		return ExitFailure
 	}
 	if err := a.run(); err != nil {
 		fmt.Println("错误：", err)
 		pause()
+		return ExitCodeFor(err)
 	}
-}
-
-func promptSeconds() int {
-	fmt.Printf("请输入提速时长（秒，默认 %d）：", defaultSeconds)
-	line, _ := stdinReader.ReadString('\n')
-	line = strings.TrimSpace(line)
-	if line == "" {
-		return defaultSeconds
-	}
-	v, err := strconv.Atoi(line)
-	if err != nil || v <= 0 {
-		fmt.Println("输入无效，将使用默认值", defaultSeconds, "秒")
-		return defaultSeconds
-	}
-	return v
-}
-
-func pause() {
-	fmt.Print("按回车键退出...")
-	stdinReader.ReadString('\n')
+	return ExitOK
 }
 
 func newApp(duration int) (*app, error) {
-	a := &app{}
+	a := &app{
+		procs:       newProcessManager(),
+		trust:       newTrustManager(),
+		hostsPath:   "/etc/hosts",
+		hostsBackup: "/etc/hosts.fuck_baidunetdisk.bak",
+	}
 	a.duration.Store(int64(duration))
-	a.hostsPath = "/etc/hosts"
-	a.hostsBackup = "/etc/hosts.fuck_baidunetdisk.bak"
 
-	caCert, caKey, caPEM, err := ensureCA()
+	caCert, caKey, caPEM, _, err := ensureCAAt(filepath.Join(appDir(), "ca.pem"))
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +167,7 @@ func newApp(duration int) (*app, error) {
 	a.client = client
 	a.user = invokingUser()
 
-	ips, err := resolvePanIPs(a.hostsPath)
+	ips, err := resolvePanIPs()
 	if err != nil {
 		return nil, fmt.Errorf("解析 pan.baidu.com 失败：%w", err)
 	}
@@ -188,7 +187,7 @@ func newApp(duration int) (*app, error) {
 }
 
 func (a *app) logf(format string, args ...any) {
-	fmt.Printf("%s [网盘提速] %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
+	logLine(format, args...)
 }
 
 func (a *app) run() error {
@@ -196,29 +195,89 @@ func (a *app) run() error {
 		return err
 	}
 
-	stopClient(a.client)
-
-	if err := writeHosts(a.hostsPath, a.hostsBackup); err != nil {
+	op := &opstate.Operation{
+		Platform: runtime.GOOS,
+		Client: opstate.ClientInfo{
+			Exe:        a.client.Exe,
+			Root:       a.client.Root,
+			AutoLaunch: true,
+		},
+	}
+	store, err := opstate.Begin(journalPathUnix(), op)
+	if err != nil {
 		a.closeServers()
-		_ = startClient(a.client, a.user)
-		return fmt.Errorf("写入 /etc/hosts 失败：%w", err)
+		return fmt.Errorf("创建操作记录失败：%w", err)
+	}
+	a.store = store
+
+	procs, err := a.procs.FindRunning(a.user, a.client.Exe)
+	if err != nil {
+		return a.fail(fmt.Errorf("查找客户端进程失败：%w", err))
+	}
+	a.wasRunning = len(procs) > 0
+	pids := make([]int, 0, len(procs))
+	for _, p := range procs {
+		pids = append(pids, p.PID)
+	}
+	if err := store.Update(func(o *opstate.Operation) {
+		o.Processes = append(o.Processes, opstate.ProcessRecord{
+			Exe:        a.client.Exe,
+			User:       a.user,
+			PIDs:       pids,
+			WasRunning: a.wasRunning,
+		})
+	}); err != nil {
+		return a.fail(err)
+	}
+	if len(procs) > 0 {
+		if err := a.procs.Stop(procs); err != nil {
+			return a.fail(err)
+		}
+	}
+
+	if err := a.writeHosts(); err != nil {
+		return a.fail(fmt.Errorf("写入 /etc/hosts 失败：%w", err))
 	}
 	flushDNS()
 
-	if err := platformInstallCA(a.caPEM, a.client); err != nil {
-		a.closeServers()
-		restoreHosts(a.hostsPath)
-		flushDNS()
-		_ = startClient(a.client, a.user)
-		return fmt.Errorf("安装 CA 失败：%w", err)
+	recs, err := a.trust.Install(TrustContext{
+		CAPEM:           a.caPEM,
+		User:            a.user,
+		ClientRoot:      a.client.Root,
+		ClientResources: a.client.Resources,
+	})
+	if err != nil {
+		return a.fail(fmt.Errorf("安装 CA 失败：%w", err))
+	}
+	if err := store.Update(func(o *opstate.Operation) {
+		o.Trust = append(o.Trust, recs...)
+		o.Steps = append(o.Steps, "trust")
+	}); err != nil {
+		return a.fail(err)
 	}
 	a.logf("CA 已安装，系统与客户端已更新信任")
 
-	if err := startClient(a.client, a.user); err != nil {
-		a.closeServers()
-		restoreHosts(a.hostsPath)
-		flushDNS()
-		return fmt.Errorf("启动客户端失败：%w", err)
+	if _, err := appendClientCACerts(a.client.Resources, a.caPEM, "\n", func(rec opstate.FileRecord) error {
+		return store.Update(func(o *opstate.Operation) { o.Files = append(o.Files, rec) })
+	}); err != nil {
+		return a.fail(fmt.Errorf("更新客户端证书包失败：%w", err))
+	}
+
+	pi, err := a.procs.Start(a.client.Exe, a.client.Root, a.user)
+	if err != nil {
+		return a.fail(fmt.Errorf("启动客户端失败：%w", err))
+	}
+	a.startedOK = true
+	if err := store.Update(func(o *opstate.Operation) {
+		o.Processes = append(o.Processes, opstate.ProcessRecord{
+			Exe:     pi.Exe,
+			User:    a.user,
+			PIDs:    []int{pi.PID},
+			Started: true,
+		})
+		o.Steps = append(o.Steps, "client")
+	}); err != nil {
+		return a.fail(err)
 	}
 	a.logf("已重启客户端（hosts 已接管 pan.baidu.com）")
 
@@ -228,8 +287,27 @@ func (a *app) run() error {
 	fmt.Println("请确认客户端设置 → 代理设置 为“不使用代理”。")
 
 	a.consoleLoop()
-	a.cleanup()
-	return nil
+	return a.cleanup()
+}
+
+func (a *app) fail(err error) error {
+	a.logf("错误：%v", err)
+	a.closeServers()
+	if a.store != nil {
+		op := a.store.Op()
+		if rerr := restoreOperationConfig(op); rerr != nil {
+			return &RestoreError{ConfigErr: fmt.Errorf("%w（回滚失败，已保留操作记录：%v）", err, rerr)}
+		}
+		flushDNS()
+		if a.wasRunning && !a.startedOK {
+			if _, rerr := a.procs.Start(a.client.Exe, a.client.Root, a.user); rerr != nil {
+				err = fmt.Errorf("%w；恢复原客户端运行状态失败：%v", err, rerr)
+			}
+		}
+		a.store.Remove()
+		cleanupOperation(op)
+	}
+	return err
 }
 
 func (a *app) consoleLoop() {
@@ -272,36 +350,51 @@ func (a *app) consoleLoop() {
 	}
 }
 
-func (a *app) cleanup() {
+func (a *app) cleanup() error {
 	a.shutOnce.Do(func() {
-		a.logf("正在停止")
-		a.closeServers()
-		restoreHosts(a.hostsPath)
-		flushDNS()
-		stopClient(a.client)
-		if err := startClient(a.client, a.user); err != nil {
-			fmt.Println("重新启动客户端失败：", err)
-		}
-		fmt.Println("已停止：hosts 已恢复，客户端已重启为直连。")
+		a.shutdownErr = a.restoreRun()
 	})
+	return a.shutdownErr
 }
 
-func restoreAll() {
-	if err := restoreHosts("/etc/hosts"); err != nil {
-		fmt.Println("恢复 hosts 失败：", err)
+func (a *app) restoreRun() error {
+	a.logf("正在停止")
+	a.closeServers()
+	if a.store == nil {
+		return nil
+	}
+	if procs := recordedProcesses(a.store.Op()); len(procs) > 0 {
+		a.procs.Stop(procs)
+	}
+	op := a.store.Op()
+	if err := restoreOperationConfig(op); err != nil {
+		a.logf("恢复配置失败：%v", err)
+		fmt.Println("恢复配置失败，已保留操作记录以便重试：", err)
+		return &RestoreError{ConfigErr: err}
 	}
 	flushDNS()
-	c, err := findClient()
-	if err != nil {
-		fmt.Println("未找到客户端：", err)
-		return
+
+	var restartErr error
+	if processWasRunning(op) {
+		if _, restartErr = a.procs.Start(a.client.Exe, a.client.Root, a.user); restartErr != nil {
+			fmt.Println("配置已恢复，但客户端重启失败：", restartErr)
+		}
 	}
-	stopClient(c)
-	if err := startClient(c, invokingUser()); err != nil {
-		fmt.Println("启动客户端失败：", err)
-		return
+	if restartErr == nil {
+		if err := a.store.Remove(); err != nil {
+			return err
+		}
+		cleanupOperation(op)
 	}
-	fmt.Println("已恢复 hosts，客户端已重启。")
+	if restartErr != nil {
+		return &RestoreError{RestartErr: restartErr}
+	}
+	if processWasRunning(op) {
+		fmt.Println("已停止：hosts 已恢复，客户端已重启为直连。")
+	} else {
+		fmt.Println("已停止：hosts 已恢复。客户端原先未运行，未自动启动。")
+	}
+	return nil
 }
 
 func invokingUser() string {
@@ -314,25 +407,314 @@ func invokingUser() string {
 	return "root"
 }
 
+func journalPathUnix() string {
+	return "/var/lib/fuck_baidunetdisk/operation.json"
+}
+
+func appDir() string {
+	home := os.Getenv("HOME")
+	if home == "" {
+		home = "."
+	}
+	return filepath.Join(home, ".fuck_baidunetdisk")
+}
+
+func prepareStateUnix() error {
+	op, err := opstate.Load(journalPathUnix())
+	if err != nil {
+		return err
+	}
+	if op != nil {
+		if err := restoreOperationConfig(op); err != nil {
+			return err
+		}
+		store := opstate.Adopt(journalPathUnix(), op)
+		if err := store.Remove(); err != nil {
+			return err
+		}
+		cleanupOperation(op)
+		flushDNS()
+		return nil
+	}
+	// Safe fallback for state left by older versions without a journal.
+	return restoreHostsPath("/etc/hosts")
+}
+
+func (a *app) writeHosts() error {
+	snap, err := filetxn.Take(a.hostsPath)
+	if err != nil {
+		return err
+	}
+	if !snap.Exists {
+		return errors.New("/etc/hosts 不存在")
+	}
+	content, err := buildHostsContent(string(snap.Data))
+	if err != nil {
+		return fmt.Errorf("hosts 标记异常，未修改原文件：%w", err)
+	}
+	if err := snap.WriteBackup(a.hostsBackup); err != nil {
+		return fmt.Errorf("备份 hosts 失败，未修改原文件：%w", err)
+	}
+	// Record the intent before the write so a crash cannot leave an
+	// unrecorded marker block behind.
+	if err := a.store.Update(func(o *opstate.Operation) {
+		o.Hosts = &opstate.HostsRecord{
+			Path:         a.hostsPath,
+			Backup:       a.hostsBackup,
+			OriginalHash: snap.SHA256,
+			MarkerBegin:  hostsMarkerBegin,
+			MarkerEnd:    hostsMarkerEnd,
+			Modified:     true,
+		}
+		o.Steps = append(o.Steps, "hosts")
+	}); err != nil {
+		return err
+	}
+	if err := filetxn.AtomicReplace(a.hostsPath, []byte(content), snap.Mode, snap.UID, snap.GID); err != nil {
+		return err
+	}
+	if ok, err := filetxn.Contains(a.hostsPath, hostsMarkerBegin); err != nil || !ok {
+		return errors.New("hosts 写入后校验失败")
+	}
+	return nil
+}
+
+func restoreHostsPath(path string) error {
+	snap, err := filetxn.Take(path)
+	if err != nil {
+		return err
+	}
+	if !snap.Exists {
+		return nil
+	}
+	text, changed, err := stripHostsBlock(string(snap.Data))
+	if err != nil {
+		return fmt.Errorf("hosts 标记异常，未修改原文件：%w", err)
+	}
+	if !changed {
+		return nil
+	}
+	return filetxn.AtomicReplace(path, []byte(text), snap.Mode, snap.UID, snap.GID)
+}
+
+func restoreHostsRecord(rec *opstate.HostsRecord) error {
+	if rec == nil {
+		return nil
+	}
+	return restoreHostsPath(rec.Path)
+}
+
+func applyHostsBackup(path, backup string) error {
+	data, err := os.ReadFile(backup)
+	if err != nil {
+		return err
+	}
+	mode := os.FileMode(0o644)
+	uid, gid := -1, -1
+	if snap, err := filetxn.Take(path); err == nil && snap.Exists {
+		mode = snap.Mode
+		uid, gid = snap.UID, snap.GID
+	}
+	return filetxn.AtomicReplace(path, data, mode, uid, gid)
+}
+
+func runRestoreUnix(forceHosts bool) int {
+	lock, err := AcquireLock("system")
+	if err != nil {
+		if errors.Is(err, ErrLocked) {
+			fmt.Println("已有一个实例在运行，拒绝恢复。请先退出该实例。")
+		} else {
+			fmt.Println("获取单实例锁失败：", err)
+		}
+		return ExitFailure
+	}
+	defer lock.Release()
+
+	if forceHosts {
+		fmt.Println("已指定 -force-hosts-backup：将用备份覆盖当前 hosts，之后的修改会丢失。")
+		if err := applyHostsBackup("/etc/hosts", "/etc/hosts.fuck_baidunetdisk.bak"); err != nil {
+			fmt.Println("按备份覆盖 hosts 失败：", err)
+			return ExitIncomplete
+		}
+		flushDNS()
+	}
+
+	op, err := opstate.Load(journalPathUnix())
+	if err != nil {
+		fmt.Println("读取操作记录失败：", err)
+		return ExitIncomplete
+	}
+	if op != nil {
+		store := opstate.Adopt(journalPathUnix(), op)
+		if procs := recordedProcesses(op); len(procs) > 0 {
+			newProcessManager().Stop(procs)
+		}
+		if err := restoreOperationConfig(op); err != nil {
+			fmt.Println("恢复失败：", err)
+			return ExitIncomplete
+		}
+		flushDNS()
+		wasRunning := processWasRunning(op)
+		var restartErr error
+		if wasRunning {
+			if _, restartErr = newProcessManager().Start(op.Client.Exe, op.Client.Root, invokingUser()); restartErr != nil {
+				fmt.Println("配置已恢复，但客户端重启失败：", restartErr)
+			}
+		}
+		if restartErr == nil {
+			if err := store.Remove(); err != nil {
+				fmt.Println("清除操作记录失败：", err)
+				return ExitIncomplete
+			}
+			cleanupOperation(op)
+		}
+		if restartErr != nil {
+			return ExitRestartFailed
+		}
+	} else {
+		if err := restoreHostsPath("/etc/hosts"); err != nil {
+			fmt.Println("恢复 hosts 失败：", err)
+			return ExitIncomplete
+		}
+		flushDNS()
+		if data, err := os.ReadFile(filepath.Join(appDir(), "ca.pem")); err == nil {
+			if cert, _, perr := parseCA(data); perr == nil {
+				c, ferr := findClient()
+				if ferr == nil {
+					if err := removeClientCAByMarker(c.Resources, pemEncodeCert(cert.Raw)); err != nil {
+						fmt.Println("移除客户端证书块失败：", err)
+						return ExitIncomplete
+					}
+				}
+			}
+		}
+	}
+
+	fmt.Println("已恢复。")
+	return ExitOK
+}
+
+func runUninstallUnix(yes bool) int {
+	if !yes {
+		fmt.Print("将恢复运行时配置并移除本工具安装的证书、状态和备份。输入 yes 确认卸载：")
+		line, _ := stdinReader.ReadString('\n')
+		if answer := strings.ToLower(strings.TrimSpace(line)); answer != "y" && answer != "yes" && answer != "同意" {
+			fmt.Println("已取消卸载。")
+			return ExitOK
+		}
+	}
+
+	lock, err := AcquireLock("system")
+	if err != nil {
+		if errors.Is(err, ErrLocked) {
+			fmt.Println("已有一个实例在运行，拒绝卸载。请先退出该实例。")
+		} else {
+			fmt.Println("获取单实例锁失败：", err)
+		}
+		return ExitFailure
+	}
+	defer lock.Release()
+
+	tm := newTrustManager()
+	op, err := opstate.Load(journalPathUnix())
+	if err != nil {
+		fmt.Println("读取操作记录失败：", err)
+		return ExitIncomplete
+	}
+	if op != nil {
+		if procs := recordedProcesses(op); len(procs) > 0 {
+			newProcessManager().Stop(procs)
+		}
+		if err := restoreOperationConfig(op); err != nil {
+			fmt.Println("恢复运行时配置失败：", err)
+			return ExitIncomplete
+		}
+		flushDNS()
+		if err := removeTrustRecords(tm, op.Trust); err != nil {
+			fmt.Println("移除证书信任失败，已保留状态：", err)
+			return ExitIncomplete
+		}
+		store := opstate.Adopt(journalPathUnix(), op)
+		if err := store.Remove(); err != nil {
+			fmt.Println("清除操作记录失败：", err)
+			return ExitIncomplete
+		}
+		cleanupOperation(op)
+	} else {
+		if err := restoreHostsPath("/etc/hosts"); err != nil {
+			fmt.Println("恢复 hosts 失败：", err)
+			return ExitIncomplete
+		}
+		flushDNS()
+		if data, err := os.ReadFile(filepath.Join(appDir(), "ca.pem")); err == nil {
+			if cert, _, perr := parseCA(data); perr == nil {
+				pemData := pemEncodeCert(cert.Raw)
+				if c, ferr := findClient(); ferr == nil {
+					if err := removeClientCAByMarker(c.Resources, pemData); err != nil {
+						fmt.Println("移除客户端证书块失败：", err)
+						return ExitIncomplete
+					}
+				}
+			}
+		}
+	}
+
+	// Safety net: remove trust for the current CA even when the journal predates
+	// trust recording. Platform implementations tolerate already-absent entries.
+	if data, err := os.ReadFile(filepath.Join(appDir(), "ca.pem")); err == nil {
+		if cert, _, perr := parseCA(data); perr == nil {
+			if err := removeDefaultTrust(tm, pemEncodeCert(cert.Raw), invokingUser()); err != nil {
+				fmt.Println("移除系统证书信任失败，已保留状态：", err)
+				return ExitIncomplete
+			}
+		}
+	}
+
+	os.Remove("/etc/hosts.fuck_baidunetdisk.bak")
+
+	if err := os.RemoveAll("/var/lib/fuck_baidunetdisk"); err != nil {
+		fmt.Println("删除状态目录失败：", err)
+		return ExitIncomplete
+	}
+	if err := os.RemoveAll(appDir()); err != nil {
+		fmt.Println("删除工具目录失败：", err)
+		return ExitIncomplete
+	}
+	fmt.Println("已卸载。")
+	return ExitOK
+}
+
 func (a *app) startServers() error {
 	handler := http.HandlerFunc(a.handle)
+	a.pool = NewLimitPool(maxConcurrentConns)
 
-	httpSrv := &http.Server{Handler: handler}
+	httpSrv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+		MaxHeaderBytes:    maxHeaderBytes,
+	}
 	ln80, err := net.Listen("tcp", "127.0.0.1:80")
 	if err != nil {
 		return fmt.Errorf("监听 127.0.0.1:80 失败（需要 root，或端口被占用）：%w", err)
 	}
 	a.servers = append(a.servers, httpSrv)
 	a.listeners = append(a.listeners, ln80)
-	go httpSrv.Serve(ln80)
+	go httpSrv.Serve(a.pool.Wrap(ln80))
 
 	tlsCfg := &tls.Config{
 		Certificates: []tls.Certificate{a.leaf},
 		MinVersion:   tls.VersionTLS12,
 		NextProtos:   []string{"h2", "http/1.1"},
 	}
-	httpsSrv := &http.Server{Handler: handler, TLSConfig: tlsCfg}
-	if err := http2.ConfigureServer(httpsSrv, &http2.Server{}); err != nil {
+	httpsSrv := &http.Server{
+		Handler:           handler,
+		TLSConfig:         tlsCfg,
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+		MaxHeaderBytes:    maxHeaderBytes,
+	}
+	if err := http2.ConfigureServer(httpsSrv, &http2.Server{MaxConcurrentStreams: 128}); err != nil {
 		a.closeServers()
 		return fmt.Errorf("配置 HTTP/2 失败：%w", err)
 	}
@@ -343,20 +725,31 @@ func (a *app) startServers() error {
 	}
 	a.servers = append(a.servers, httpsSrv)
 	a.listeners = append(a.listeners, ln443)
-	go httpsSrv.Serve(tls.NewListener(ln443, tlsCfg))
+	go httpsSrv.Serve(a.pool.Wrap(tls.NewListener(ln443, tlsCfg)))
 
 	if ln6, err := net.Listen("tcp", "[::1]:80"); err == nil {
-		srv6 := &http.Server{Handler: handler}
+		srv6 := &http.Server{
+			Handler:           handler,
+			ReadHeaderTimeout: readHeaderTimeout,
+			IdleTimeout:       idleTimeout,
+			MaxHeaderBytes:    maxHeaderBytes,
+		}
 		a.servers = append(a.servers, srv6)
 		a.listeners = append(a.listeners, ln6)
-		go srv6.Serve(ln6)
+		go srv6.Serve(a.pool.Wrap(ln6))
 	}
 	if ln6, err := net.Listen("tcp", "[::1]:443"); err == nil {
-		srv6 := &http.Server{Handler: handler, TLSConfig: tlsCfg}
-		if http2.ConfigureServer(srv6, &http2.Server{}) == nil {
+		srv6 := &http.Server{
+			Handler:           handler,
+			TLSConfig:         tlsCfg,
+			ReadHeaderTimeout: readHeaderTimeout,
+			IdleTimeout:       idleTimeout,
+			MaxHeaderBytes:    maxHeaderBytes,
+		}
+		if http2.ConfigureServer(srv6, &http2.Server{MaxConcurrentStreams: 128}) == nil {
 			a.servers = append(a.servers, srv6)
 			a.listeners = append(a.listeners, ln6)
-			go srv6.Serve(tls.NewListener(ln6, tlsCfg))
+			go srv6.Serve(a.pool.Wrap(tls.NewListener(ln6, tlsCfg)))
 		} else {
 			ln6.Close()
 		}
@@ -372,6 +765,9 @@ func (a *app) closeServers() {
 	}
 	for _, ln := range a.listeners {
 		ln.Close()
+	}
+	if a.pool != nil {
+		a.pool.CloseAll()
 	}
 	a.servers = nil
 	a.listeners = nil
@@ -428,6 +824,9 @@ func (a *app) handleUpgrade(conn net.Conn, req *http.Request) {
 		lastErr = err
 	}
 	if upstream == nil {
+		if lastErr == nil {
+			lastErr = errors.New("没有可用的上游 IP")
+		}
 		a.logf("协议升级连接失败：%v", lastErr)
 		writeProxyError(conn, http.StatusBadGateway, lastErr)
 		return
@@ -472,15 +871,6 @@ func (a *app) handleUpgrade(conn net.Conn, req *http.Request) {
 	<-done
 }
 
-func writeProxyError(conn net.Conn, status int, err error) {
-	if err == nil {
-		err = errors.New("未知错误")
-	}
-	body := fmt.Sprintf("代理错误：%v", err)
-	fmt.Fprintf(conn, "HTTP/1.1 %d %s\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\n\r\n%s",
-		status, http.StatusText(status), len(body), body)
-}
-
 func (a *app) dialUpstream(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err == nil && strings.EqualFold(host, clientHost) {
@@ -518,12 +908,7 @@ func (a *app) doRequest(req *http.Request) (*http.Response, error) {
 	}
 	a.logf("响应 %s %s -> %d", out.Method, out.URL.RequestURI(), resp.StatusCode)
 	if resp.StatusCode >= 400 {
-		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		resp.Body.Close()
-		a.logf("错误响应 %d：%s", resp.StatusCode, string(errBody))
-		resp.Body = io.NopCloser(bytes.NewReader(errBody))
-		resp.ContentLength = int64(len(errBody))
-		resp.Header.Set("Content-Length", strconv.Itoa(len(errBody)))
+		resp.Body = newLoggingBody(resp.Body, resp.StatusCode)
 	}
 	if target == "" {
 		return resp, nil
@@ -538,7 +923,7 @@ func (a *app) doRequest(req *http.Request) (*http.Response, error) {
 		return nil, errors.New("响应体过大，无法重写")
 	}
 	if ce := resp.Header.Get("Content-Encoding"); ce != "" && !resp.Uncompressed && !strings.EqualFold(ce, "identity") {
-		resp.Body = io.NopCloser(bytes.NewReader(body))
+		resp.Body = io.NopCloser(strings.NewReader(string(body)))
 		a.logf("跳过重写：意外的内容编码 %q", ce)
 		return resp, nil
 	}
@@ -548,7 +933,7 @@ func (a *app) doRequest(req *http.Request) (*http.Response, error) {
 		body = rewriteGuide(body)
 		a.logf("已重写提速引导响应")
 	case "consume":
-		body = a.consumeBody()
+		body = consumeBody(a.duration.Load())
 		resp.StatusCode = http.StatusOK
 		resp.Status = "200 OK"
 		a.logf("已重写消费响应，提速时长 %d 秒", a.duration.Load())
@@ -561,229 +946,67 @@ func (a *app) doRequest(req *http.Request) (*http.Response, error) {
 	resp.ContentLength = int64(len(body))
 	resp.TransferEncoding = nil
 	resp.Uncompressed = false
-	resp.Body = io.NopCloser(bytes.NewReader(body))
+	resp.Body = io.NopCloser(strings.NewReader(string(body)))
 	return resp, nil
 }
 
-func copyHeaders(dst, src http.Header) {
-	hop := map[string]bool{
-		"connection":          true,
-		"keep-alive":          true,
-		"proxy-authenticate":  true,
-		"proxy-authorization": true,
-		"te":                  true,
-		"trailer":             true,
-		"transfer-encoding":   true,
-		"upgrade":             true,
-		"proxy-connection":    true,
-	}
-	for key, values := range src {
-		if hop[strings.ToLower(key)] {
-			continue
-		}
-		for _, value := range values {
-			dst.Add(key, value)
-		}
-	}
-}
-
-func rewriteTarget(req *http.Request) string {
-	host := req.URL.Hostname()
-	if host == "" {
-		host = req.Host
-	}
-	if !strings.EqualFold(host, clientHost) {
-		return ""
-	}
-	q := req.URL.Query()
-	switch req.URL.Path {
-	case "/rest/2.0/membership/product":
-		if q.Get("method") == "strategyguideconfig" && q.Get("sid") == "22" {
-			return "guide"
-		}
-	case "/rest/2.0/membership/priviledge":
-		if q.Get("method") == "consume" && q.Get("type") == "1" {
-			return "consume"
-		}
-	}
-	return ""
-}
-
-func rewriteGuide(body []byte) []byte {
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.UseNumber()
-	var root map[string]any
-	if err := dec.Decode(&root); err != nil {
-		return body
-	}
-	if ec, ok := root["error_code"].(json.Number); ok && ec.String() != "0" {
-		return body
-	}
-	cfg, ok := root["config"].(map[string]any)
-	if !ok {
-		cfg = map[string]any{}
-		root["config"] = cfg
-	}
-	pi, ok := cfg["priviledge_info"].(map[string]any)
-	if !ok {
-		pi = map[string]any{}
-		cfg["priviledge_info"] = pi
-	}
-	pl, ok := pi["priviledge_list"].(map[string]any)
-	if !ok {
-		pl = map[string]any{}
-		pi["priviledge_list"] = pl
-	}
-	pl["not_consume_priviledge_list"] = []any{map[string]any{
-		"id":               guideFakeID,
-		"object_id":        guideFakeID,
-		"object_type":      1,
-		"object_name":      "极速下载券",
-		"object_endtime":   guideFakeEndTime,
-		"object_starttime": 1796000000,
-		"status":           0,
-		"count":            10,
-	}}
-	pi["priviledge_num"] = 10
-	tray, ok := cfg["tray_sub_tip"].(map[string]any)
-	if !ok {
-		tray = map[string]any{}
-		cfg["tray_sub_tip"] = tray
-	}
-	tray["priviledge_sub_tip"] = map[string]any{
-		"content":     "你10有极速下载券待使用",
-		"content_ext": "你有10个<em>极速下载券</em>待使用（<em>2030-01-01 00:00之前有效</em>）",
-	}
-
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(root); err != nil {
-		return body
-	}
-	return bytes.TrimRight(buf.Bytes(), "\n")
-}
-
-func (a *app) consumeBody() []byte {
-	token := make([]byte, 32)
-	rand.Read(token)
-	obj := map[string]any{
-		"error_code": 0,
-		"error_msg":  "",
-		"request_id": 0,
-		"sub_code":   0,
-		"speed_ret": map[string]any{
-			"timestamp": time.Now().Unix(),
-			"duration":  int(a.duration.Load()),
-			"token":     hex.EncodeToString(token),
-		},
-	}
-	data, _ := json.Marshal(obj)
-	return data
-}
-
-func writeHosts(path, backup string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(backup); errors.Is(err, os.ErrNotExist) {
-		_ = os.WriteFile(backup, data, 0o644)
-	}
-	var out []string
-	skip := false
-	for _, line := range strings.Split(string(data), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == hostsMarkerBegin {
-			skip = true
-			continue
-		}
-		if trimmed == hostsMarkerEnd {
-			skip = false
-			continue
-		}
-		if !skip {
-			out = append(out, line)
-		}
-	}
-	text := hostsMarkerBegin + "\n"
-	text += "127.0.0.1 " + clientHost + "\n"
-	text += "::1 " + clientHost + "\n"
-	text += hostsMarkerEnd + "\n\n"
-	text += strings.TrimRight(strings.Join(out, "\n"), "\n")
-	text += "\n"
-	return os.WriteFile(path, []byte(text), 0o644)
-}
-
-func restoreHosts(path string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var out []string
-	skip := false
-	changed := false
-	for _, line := range strings.Split(string(data), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == hostsMarkerBegin {
-			skip = true
-			changed = true
-			continue
-		}
-		if trimmed == hostsMarkerEnd {
-			skip = false
-			continue
-		}
-		if !skip {
-			out = append(out, line)
-		}
-	}
-	if !changed {
-		return nil
-	}
-	text := strings.TrimRight(strings.Join(out, "\n"), "\n")
-	if text != "" {
-		text += "\n"
-	}
-	return os.WriteFile(path, []byte(text), 0o644)
-}
-
-func resolvePanIPs(hostsPath string) ([]string, error) {
-	if err := restoreHosts(hostsPath); err != nil {
-		// 忽略：hosts 可能没有 marker
-	}
-	flushDNS()
-	ips, err := net.LookupHost(clientHost)
-	if err == nil {
+func resolvePanIPs() ([]string, error) {
+	if ips, err := net.LookupHost(clientHost); err == nil {
 		if filtered := filterIPs(ips); len(filtered) > 0 {
 			return filtered, nil
 		}
 	}
+	for _, server := range []string{"223.5.5.5", "8.8.8.8", "1.1.1.1"} {
+		if filtered := filterIPs(queryDNS(server, clientHost)); len(filtered) > 0 {
+			return filtered, nil
+		}
+	}
+	return nil, errors.New("无法解析 pan.baidu.com（DNS 只返回了回环地址或查询失败）")
+}
 
-	resolver := &net.Resolver{
-		PreferGo: true,
-		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			dialer := &net.Dialer{Timeout: 5 * time.Second}
-			var lastErr error
-			for _, server := range []string{"223.5.5.5:53", "8.8.8.8:53", "1.1.1.1:53"} {
-				conn, err := dialer.DialContext(ctx, "udp", server)
-				if err == nil {
-					return conn, nil
-				}
-				lastErr = err
-			}
-			return nil, lastErr
-		},
-	}
-	ips, err = resolver.LookupHost(context.Background(), clientHost)
+func queryDNS(server, host string) []string {
+	conn, err := net.DialTimeout("udp", net.JoinHostPort(server, "53"), 5*time.Second)
 	if err != nil {
-		return nil, err
+		return nil
 	}
-	filtered := filterIPs(ips)
-	if len(filtered) == 0 {
-		return nil, errors.New("DNS 只返回了回环地址")
+	defer conn.Close()
+	var out []string
+	for _, qt := range []dnsmessage.Type{dnsmessage.TypeA, dnsmessage.TypeAAAA} {
+		var msg dnsmessage.Message
+		msg.Header.ID = uint16(time.Now().UnixNano())
+		msg.Header.RecursionDesired = true
+		msg.Questions = []dnsmessage.Question{{
+			Name:  dnsmessage.MustNewName(host + "."),
+			Type:  qt,
+			Class: dnsmessage.ClassINET,
+		}}
+		buf, err := msg.Pack()
+		if err != nil {
+			continue
+		}
+		conn.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err := conn.Write(buf); err != nil {
+			continue
+		}
+		rbuf := make([]byte, 1500)
+		n, err := conn.Read(rbuf)
+		if err != nil {
+			continue
+		}
+		var resp dnsmessage.Message
+		if err := resp.Unpack(rbuf[:n]); err != nil {
+			continue
+		}
+		for _, ans := range resp.Answers {
+			switch body := ans.Body.(type) {
+			case *dnsmessage.AResource:
+				out = append(out, net.IP(body.A[:]).String())
+			case *dnsmessage.AAAAResource:
+				out = append(out, net.IP(body.AAAA[:]).String())
+			}
+		}
 	}
-	return filtered, nil
+	return out
 }
 
 func filterIPs(ips []string) []string {
@@ -795,163 +1018,4 @@ func filterIPs(ips []string) []string {
 		out = append(out, ip)
 	}
 	return out
-}
-
-func appDir() string {
-	home := os.Getenv("HOME")
-	if home == "" {
-		home = "."
-	}
-	return filepath.Join(home, ".fuck_baidunetdisk")
-}
-
-func ensureCA() (*x509.Certificate, crypto.Signer, []byte, error) {
-	path := filepath.Join(appDir(), "ca.pem")
-	if data, err := os.ReadFile(path); err == nil {
-		if cert, key, err := parseCA(data); err == nil {
-			return cert, key, pemEncodeCert(cert.Raw), nil
-		}
-	}
-
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	tmpl := &x509.Certificate{
-		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "fuck_baidunetdisk Local CA", Organization: []string{"Futureppo"}},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().AddDate(10, 0, 0),
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	pemData := pemEncodeCA(der, key)
-	os.MkdirAll(appDir(), 0o755)
-	if err := os.WriteFile(path, pemData, 0o600); err != nil {
-		return nil, nil, nil, err
-	}
-	return cert, key, pemEncodeCert(der), nil
-}
-
-func pemEncodeCA(der []byte, key crypto.Signer) []byte {
-	var buf bytes.Buffer
-	pem.Encode(&buf, &pem.Block{Type: "CERTIFICATE", Bytes: der})
-	switch k := key.(type) {
-	case *ecdsa.PrivateKey:
-		keyDER, _ := x509.MarshalECPrivateKey(k)
-		pem.Encode(&buf, &pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
-	default:
-		keyDER, _ := x509.MarshalPKCS8PrivateKey(k)
-		pem.Encode(&buf, &pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
-	}
-	return buf.Bytes()
-}
-
-func parseCA(data []byte) (*x509.Certificate, crypto.Signer, error) {
-	var cert *x509.Certificate
-	var key crypto.Signer
-	for {
-		block, rest := pem.Decode(data)
-		if block == nil {
-			break
-		}
-		data = rest
-		switch block.Type {
-		case "CERTIFICATE":
-			c, err := x509.ParseCertificate(block.Bytes)
-			if err == nil {
-				cert = c
-			}
-		case "PRIVATE KEY":
-			k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-			if err == nil {
-				if s, ok := k.(crypto.Signer); ok {
-					key = s
-				}
-			}
-		case "RSA PRIVATE KEY":
-			k, err := x509.ParsePKCS1PrivateKey(block.Bytes)
-			if err == nil {
-				key = k
-			}
-		case "EC PRIVATE KEY":
-			k, err := x509.ParseECPrivateKey(block.Bytes)
-			if err == nil {
-				key = k
-			}
-		}
-	}
-	if cert == nil || key == nil {
-		return nil, nil, errors.New("CA 证书文件无效")
-	}
-	return cert, key, nil
-}
-
-func pemEncodeCert(der []byte) []byte {
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-}
-
-func makeLeafCert(ca *x509.Certificate, caKey crypto.Signer) (tls.Certificate, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	tmpl := &x509.Certificate{
-		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: clientHost},
-		DNSNames:              []string{clientHost},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().AddDate(2, 0, 0),
-		KeyUsage:              x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &key.PublicKey, caKey)
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	keyDER, err := x509.MarshalECPrivateKey(key)
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	return tls.X509KeyPair(pemEncodeCert(der), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}))
-}
-
-func appendCACert(path string, caPEM []byte) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	marker := strings.TrimSpace(string(caPEM))
-	if strings.Contains(string(data), marker) {
-		return nil
-	}
-	bak := path + ".speedup-backup"
-	if _, err := os.Stat(bak); errors.Is(err, os.ErrNotExist) {
-		_ = os.WriteFile(bak, data, 0o644)
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = f.WriteString("\n" + marker + "\n")
-	return err
 }

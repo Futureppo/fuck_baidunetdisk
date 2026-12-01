@@ -40,7 +40,7 @@
 7. **無保証**：本ツールは「現状のまま」提供され、可用性、安定性、安全性、特定目的への適合性について、明示・黙示を問わずいかなる保証も行いません。問題の修正や継続的な更新も約束しません。
 8. **責任の制限**：適用法が許す最大限の範囲で、作者および貢献者は、本ツールの使用によるアカウントの損失、データ損失、デバイスの損傷、利益の損失、その他あらゆる直接的・間接的損失について責任を負いません。
 9. **同意の確認**：本プログラムは起動時に本免責事項を表示し、`同意` または `y` の入力を求めます。確認しない場合は終了します。使用を継続することは、本免責事項を読み、理解し、同意したものとみなされます。
-10. **クリーンアップの義務**：使用を停止した後は、「設定とクリーンアップ」の章に従って `-restore` を実行し、ローカル CA 証明書、関連ディレクトリ、バックアップファイルを削除して、残留設定が今後の利用に影響しないようにしてください。
+10. **クリーンアップの義務**：使用を停止した後は、「設定とクリーンアップ」の章に従って `-uninstall` を実行し、実行時設定の復元、証明書信頼の削除、状態の削除を行い、残留設定が今後の利用に影響しないようにしてください。
 
 ---
 
@@ -66,7 +66,10 @@
 
 ## 使用方法
 
-初回起動時に完全な免責事項が表示されます。続行するには `同意`（中国語で「同意」の意味）または `y` を入力して Enter を押してください。それ以外の入力では終了します。`-restore` による復元では確認は不要です。
+初回起動時に完全な免責事項が表示されます。続行するには `同意`（中国語で「同意」の意味）または `y` を入力して Enter を押してください。それ以外の入力では終了します。`-restore` による復元では確認は不要です。`-uninstall` は既定で対話確認を求め、`-yes` で省略できます。
+
+> [!NOTE]
+> 診断のため、完全なリクエスト URI とエラーレスポンス本文をログに記録します。ログにはアカウント識別子、署名パラメータ、ファイル情報が含まれる場合があります。Issue を投稿する前に機密情報を削除してください。
 
 ### Windows
 
@@ -100,19 +103,27 @@ ARM64 デバイスでは `fuck_baidunetdisk-linux-arm64` を使用します。�
 ## コマンドラインオプション
 
 ```text
-fuck_baidunetdisk[.exe] [-seconds N] [-restore]
+fuck_baidunetdisk[.exe] [-seconds N] [-restore] [-uninstall [-yes]] [-force-hosts-backup]
 ```
 
 | オプション | 説明 |
 | --- | --- |
 | `-seconds N` | 加速時間（秒）。省略した場合、または 0 以下の場合は実行時に入力を求められます。 |
-| `-restore` | プロキシ設定または `/etc/hosts` を復元し、クライアントを再起動します。クライアントが見つからない場合は設定のみ復元し、手動起動を促します。 |
+| `-restore` | この実行で記録したプロキシ設定または `/etc/hosts` を復元します。クライアントは、元々実行中で自動起動が有効な場合にのみ再起動します。 |
+| `-uninstall` | 完全アンインストール：実行時設定を復元し、本ツールが追加したシステム/クライアント証明書の信頼と追記ブロックを削除し、CA、操作ジャーナル、バックアップを削除します。 |
+| `-yes` | `-uninstall` の対話確認を省略します（スクリプト用）。 |
+| `-force-hosts-backup` | Unix 専用：`/etc/hosts.fuck_baidunetdisk.bak` で現在の hosts を明示的に上書きします。以降の変更は失われます。既定では決して使用しません。 |
 
-macOS/Linux で `-restore` を使用する場合も `sudo` が必要です：
+macOS/Linux で `-restore` または `-uninstall` を使用する場合も `sudo` が必要です：
 
 ```bash
 sudo ./fuck_baidunetdisk-linux-x64 -restore
+sudo ./fuck_baidunetdisk-linux-x64 -uninstall
 ```
+
+同時に実行できるインスタンスは 1 つだけです。`-restore` と `-uninstall` も同じロックを使用し、他のインスタンスが保持している場合は実行を拒否します。
+
+終了コード：`0` 成功、`1` 初期化/実行失敗（ロールバック済みまたは外部変更なし）、`2` 復元/アンインストール不完全（設定または信頼が変更されたまま）、`3` 設定は復元されたがクライアントの再起動に失敗。
 
 ## クライアントのパス
 
@@ -131,11 +142,13 @@ sudo ./fuck_baidunetdisk-linux-x64 -restore
 - クライアントディレクトリの `cacert.pem`：ローカル CA を追記。`.speedup-backup` バックアップを保持します。
 - 現在のユーザーの `Root` 証明書ストア：`fuck_baidunetdisk Local CA` をインストールします。
 
-クリーンアップ：
+クリーンアップ（推奨）：
 
-1. `fuck_baidunetdisk.exe -restore` を実行します。
-2. 「ユーザー証明書の管理」から `fuck_baidunetdisk Local CA` を削除します。
-3. `%LOCALAPPDATA%\fuck_baidunetdisk` を削除します。
+1. `fuck_baidunetdisk.exe -uninstall` を実行して確認します。スクリプトでは `-uninstall -yes` を使用できます。
+2. プロキシ設定を復元し、クライアント `cacert.pem` に追記した CA ブロックを削除し、現在のユーザーの `Root` ストアから `fuck_baidunetdisk Local CA` を削除し、`%LOCALAPPDATA%\fuck_baidunetdisk` を削除します。
+3. 本ツールが追加した内容のみを削除し、後から追加した設定は保持します。
+
+プログラムを実行できない場合は、`ProxySetting.ini` を手動で復元し、「ユーザー証明書の管理」から `fuck_baidunetdisk Local CA` を削除し、`%LOCALAPPDATA%\fuck_baidunetdisk` を削除してください。
 
 ### macOS / Linux
 
@@ -146,18 +159,26 @@ sudo ./fuck_baidunetdisk-linux-x64 -restore
 - `~/.fuck_baidunetdisk/`：ローカル CA と証明書ファイル。`sudo` で実行した場合は root ユーザーのホームディレクトリ配下にあり、macOS では通常 `/var/root/.fuck_baidunetdisk`、Linux では通常 `/root/.fuck_baidunetdisk` です。
 - macOS のシステムキーチェーンまたは Linux のシステム CA ディレクトリ：`fuck_baidunetdisk Local CA` をインストールします。
 
-クリーンアップ：
+クリーンアップ（完全アンインストールを推奨）：
 
 ```bash
 # macOS
-sudo ./fuck_baidunetdisk-darwin-arm64 -restore
-sudo security delete-certificate -c "fuck_baidunetdisk Local CA" /Library/Keychains/System.keychain
-sudo rm -rf /var/root/.fuck_baidunetdisk
+sudo ./fuck_baidunetdisk-darwin-arm64 -uninstall
+
+# Linux
+sudo ./fuck_baidunetdisk-linux-x64 -uninstall
 ```
 
+`-uninstall` は hosts を復元し、クライアント `cacert.pem` に追記した CA ブロックを削除し、macOS のシステムキーチェーンまたは Linux のシステム CA/NSS から本ツールの証明書を削除し、CA、ジャーナル、バックアップを削除します。失敗時はジャーナルと秘密鍵を保持して再試行できるようにし、非ゼロで終了します。
+
+プログラムを実行できない場合は、`/etc/hosts` のマーカーブロックを復元し、以下を実行してください：
+
 ```bash
+# macOS
+sudo security delete-certificate -c "fuck_baidunetdisk Local CA" /Library/Keychains/System.keychain
+sudo rm -rf /var/root/.fuck_baidunetdisk
+
 # Linux
-sudo ./fuck_baidunetdisk-linux-x64 -restore
 sudo rm -f /usr/local/share/ca-certificates/fuck_baidunetdisk.crt
 sudo update-ca-certificates
 sudo rm -rf /root/.fuck_baidunetdisk
@@ -183,7 +204,11 @@ Windows ではパス選択の流れになります。macOS ではアプリが `/
 
 **終了後に設定が復元されていない**
 
-`-restore` を実行してください。Windows では `ProxySetting.ini` が復元され、macOS/Linux では `/etc/hosts` のマーカーが削除され、クライアントが再起動されます。
+`-restore` を実行してください。操作ジャーナルを読み、プロキシ設定または `/etc/hosts` を復元します。失敗時は成功を表示せず、ジャーナルを保持して非ゼロで終了するため、再試行できます。設定は復元されたがクライアントの再起動に失敗した場合、終了コードは `3` です。手動でクライアントを起動するか、再度 `-restore` を実行してください。
+
+**hosts のマーカーが破損している**
+
+`begin`/`end` マーカーが不一致、重複、または順序が誤っている場合、プログラムは中止し `/etc/hosts` を変更しません。以降の変更を破棄してよいと確認した場合にのみ `-force-hosts-backup` を使用してください。
 
 **セキュリティソフトの警告**
 
