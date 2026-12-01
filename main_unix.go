@@ -77,16 +77,10 @@ type app struct {
 
 func banner() {
 	fmt.Printf("fuck_baidunetdisk %s - 百度网盘提速工具（macOS/Linux）\n", version)
-	fmt.Println("作者：Futureppo | GitHub：https://github.com/Futureppo")
+	fmt.Println("作者：Futureppo | 项目地址：https://github.com/Futureppo/fuck_baidunetdisk")
 	fmt.Println()
-	fmt.Println("==================== 免责声明 ====================")
-	fmt.Println("1. 本工具仅供个人学习、研究与技术交流使用，严禁用于任何商业用途或非法用途。")
-	fmt.Println("2. 使用本工具可能违反相关服务条款，由此产生的一切后果由使用者自行承担。")
-	fmt.Println("3. 作者不对使用本工具造成的任何直接或间接损失负责，亦不提供任何形式的担保。")
-	fmt.Println("4. 请在下载后 24 小时内删除本工具，使用即表示您已阅读并同意本声明。")
-	fmt.Println("==================================================")
+	printDisclaimer()
 	fmt.Println()
-	fmt.Println("本工具只接管 pan.baidu.com（hosts + 本地 80/443），不改系统代理。")
 	fmt.Println("需要 root 权限；请确认客户端代理设置为“不使用代理”。")
 	fmt.Println()
 }
@@ -104,6 +98,11 @@ func main() {
 
 	if *restore {
 		restoreAll()
+		return
+	}
+
+	if !requireConsent() {
+		fmt.Println("未同意免责声明，已退出。")
 		return
 	}
 

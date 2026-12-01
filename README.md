@@ -1,8 +1,50 @@
-# fuck_baidunetdisk
+<h1 align="center">fuck_baidunetdisk</h1>
 
-跨平台百度网盘客户端提速工具。通过本地代理重写百度网盘客户端的提速券接口，使客户端按指定时长进入提速状态，支持 Windows、macOS 和 Linux。
+<p align="center">
+  <strong>百度网盘客户端提速工具</strong><br>
+  <sub>无限加速券 · 无限加速时间</sub>
+</p>
 
-实测单张提速券超过约 5 分钟下载会降速，建议将单次张卷时长小于 300 。
+<p align="center">
+  <a href="https://github.com/Futureppo/fuck_baidunetdisk">项目地址</a> ·
+  <a href="https://github.com/Futureppo/fuck_baidunetdisk/releases">Releases</a> ·
+  <a href="LICENSE">许可证</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Futureppo/fuck_baidunetdisk/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Futureppo/fuck_baidunetdisk?display_name=tag&sort=semver"></a>
+  <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey">
+  <img alt="Go" src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white">
+</p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <a href="README.ja.md">日本語</a>
+</p>
+
+---
+
+> [!WARNING]
+> **使用前必读：** 本工具会安装本地 CA 证书、修改客户端代理或系统 hosts、监听本地端口，并结束/重启百度网盘客户端进程，属于高权限、高风险操作。请务必阅读下方完整《免责声明》；继续使用即视为你已阅读并同意本声明。
+
+## 免责声明
+
+> 请在使用前完整阅读本声明。你下载、运行或继续使用本工具，即表示你已理解并自愿接受以下全部内容；如不同意，请立即停止使用并删除本工具及相关文件。
+
+1. **非官方性质**：本项目为个人开源项目，与百度公司及百度网盘官方无任何关联，不代表、也未获得其授权、认可或支持。文中涉及的名称、商标归其各自权利人所有。
+2. **使用目的**：本工具仅供个人学习、研究与技术交流使用，严禁用于商业用途、二次售卖、代下载、非法牟利，或任何违反法律法规及公序良俗的用途。
+3. **服务条款风险**：使用本工具可能违反百度网盘的用户协议、服务条款或运营规则，可能导致限速、功能受限、会员权益异常、账号被警告或封禁等后果。
+4. **数据与账号风险**：本工具使用本地代理和 HTTPS 中间人证书，并对指定请求进行重写。该机制存在被滥用、配置错误或证书私钥泄露的风险，可能造成下载中断、文件损坏、数据丢失、隐私泄露或账号信息暴露。请勿在不受信任的网络或设备上使用，并自行做好数据备份。
+5. **系统与设备风险**：程序会安装本地 CA 证书、修改客户端代理配置或 `/etc/hosts`、监听本地端口，并结束/重启百度网盘进程，可能与安全软件、防火墙、其他代理或既有证书环境冲突，造成网络异常或系统不稳定。
+6. **合规与法律责任**：请在所在国家或地区法律允许的范围内使用。因使用或无法使用本工具产生的任何直接或间接后果、纠纷或法律责任，均由使用者自行承担，作者及贡献者不承担任何责任。
+7. **无担保**：本工具按“现状”提供，不保证可用性、稳定性、安全性或适用性，不提供任何明示或暗示的担保，也不承诺修复问题或持续更新。
+8. **责任限制**：在适用法律允许的最大范围内，作者及贡献者不对因使用本工具导致的账号损失、数据丢失、设备损坏、收益损失或其他任何直接或间接损失负责。
+9. **使用确认**：程序启动时会展示本声明并要求输入“同意”或 `y` 确认；未确认将直接退出。继续使用视为你已阅读、理解并同意本声明。
+10. **清理义务**：停止使用后，请按“配置与清理”章节执行 `-restore` 并移除本地 CA 证书、相关目录和备份文件，避免残留配置影响后续使用。
+
+---
+
+实测单张提速券超过约 5 分钟下载会降速，重新开一张卷继续用就可以了，建议将单次时长小于 300 秒。
 
 
 ## 支持平台
@@ -13,14 +55,7 @@
 | macOS | `/etc/hosts` + 本地 80/443 | `sudo` | 需设置为“不使用代理” |
 | Linux | `/etc/hosts` + 本地 80/443 | `sudo` | 需设置为“不使用代理” |
 
-> **测试状态**：Windows 版本已实机测试；macOS/Linux 版本目前仅完成交叉编译和静态检查，尚未经过实机验证。遇到问题请提交 Issue，并附上系统版本、架构、百度网盘版本和完整日志。
-
-## 工作原理
-
-1. 程序读取或生成本地 CA，并安装到系统信任区。
-2. Windows 将客户端代理指向本地随机端口；macOS/Linux 把 `pan.baidu.com` 写入 `/etc/hosts`，由本地 80/443 端口接管。
-3. 本地服务重写提速引导和提速券消费接口，返回指定时长的提速结果。
-4. 退出时关闭本地服务，恢复代理或 hosts，并重启客户端。
+> **注意**：Windows 版本已实机测试；macOS/Linux 版本目前仅完成交叉编译和静态检查，尚未经过实机验证。遇到问题请提交 Issue，并附上系统版本、架构、百度网盘版本和完整日志。
 
 ## 环境要求
 
@@ -31,6 +66,8 @@
 - 从源码构建需要 Go 1.26 或更高版本。
 
 ## 使用
+
+首次运行会显示完整免责声明，必须输入“同意”或 `y` 并回车才会继续，其他输入将直接退出。使用 `-restore` 恢复配置时不需要确认。
 
 ### Windows
 
@@ -83,39 +120,6 @@ sudo ./fuck_baidunetdisk-linux-x64 -restore
 - Windows：自动搜索 `%APPDATA%\baidu\BaiduNetdisk`、`%LOCALAPPDATA%` 和 `%ProgramFiles%` 下的常见安装目录；找不到时可手动输入路径。
 - macOS：搜索 `/Applications/*.app` 和 `~/Applications/*.app`，匹配名称包含 `BaiduNetdisk` 或 `百度网盘` 的应用。
 - Linux：固定查找 `/opt/baidunetdisk/baidunetdisk`。
-
-## 从源码构建
-
-```bash
-go mod download
-go test ./...
-go build -trimpath -ldflags "-s -w" -o fuck_baidunetdisk .
-```
-
-平台相关代码通过构建标签分离：
-
-- `main.go`：Windows 实现。
-- `main_unix.go`：macOS/Linux 共用实现。
-- `platform_darwin.go`：macOS 客户端、证书和 DNS 操作。
-- `platform_linux.go`：Linux 客户端、证书和 DNS 操作。
-
-交叉编译时设置 `GOOS`/`GOARCH`，完整构建矩阵见 `.github/workflows/release.yml`。
-
-## 发布
-
-推送 `v*` 标签后，GitHub Actions 会构建以下产物并创建 Release：
-
-- Windows：`x64`、`x86`、`ARM64`
-- macOS：`x64`、`ARM64`
-- Linux：`x64`、`ARM64`
-- `SHA256SUMS.txt`：所有产物的 SHA256 校验值
-
-产物文件名使用 `x64`/`x86`/`arm64`；对应的 Go `GOARCH` 依次为 `amd64`/`386`/`arm64`。
-
-```bash
-git tag -a v1.0.0 -m "v1.0.0"
-git push origin v1.0.0
-```
 
 ## 配置与清理
 
@@ -190,10 +194,8 @@ Windows 会进入路径选择流程。macOS 请确认 App 位于 `/Applications`
 
 提交 Issue 前请确认使用最新 Release，并提供操作系统、架构、百度网盘版本、程序版本和复现步骤。请勿粘贴账号、Cookie、Token 等敏感信息；涉及 macOS/Linux 的问题请注明发行版和完整终端输出。
 
-## 免责声明
+## 开源协议
 
-本项目仅供个人学习、研究与技术交流使用，不得用于商业用途。使用本工具可能违反百度网盘服务条款，账号限制、数据丢失等风险由使用者自行承担。
+本项目采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。允许个人学习、研究、实验、爱好项目以及非商业组织等非商业用途，**禁止任何商业用途**。修改或分发时须保留本协议及 `Required Notice`。
 
-## 作者
-
-Futureppo · <https://github.com/Futureppo>
+> 该协议限制商业使用，属于 source-available 许可，并非 OSI 定义的开源许可证。

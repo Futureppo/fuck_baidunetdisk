@@ -9,6 +9,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -87,14 +88,9 @@ type clientState struct {
 
 func banner() {
 	fmt.Printf("fuck_baidunetdisk %s - 百度网盘无限加速下载券工具\n", version)
-	fmt.Println("作者：Futureppo | GitHub：https://github.com/Futureppo")
+	fmt.Println("作者：Futureppo | 项目地址：https://github.com/Futureppo/fuck_baidunetdisk")
 	fmt.Println()
-	fmt.Println("==================== 免责声明 ====================")
-	fmt.Println("1. 本工具仅供个人学习、研究与技术交流使用，严禁用于任何商业用途或非法用途。")
-	fmt.Println("2. 使用本工具可能违反相关服务条款，由此产生的一切后果由使用者自行承担。")
-	fmt.Println("3. 作者不对使用本工具造成的任何直接或间接损失负责，亦不提供任何形式的担保。")
-	fmt.Println("4. 请在下载后 24 小时内删除本工具，使用即表示您已阅读并同意本声明。")
-	fmt.Println("==================================================")
+	printDisclaimer()
 	fmt.Println()
 }
 
@@ -146,6 +142,11 @@ func main() {
 		} else {
 			fmt.Println("已恢复。")
 		}
+		return
+	}
+
+	if !requireConsent() {
+		fmt.Println("未同意免责声明，已退出。")
 		return
 	}
 
@@ -781,7 +782,7 @@ var (
 	procCertOpenStore                    = crypt32.NewProc("CertOpenStore")
 	procCertAddEncodedCertificateToStore = crypt32.NewProc("CertAddEncodedCertificateToStore")
 	procCertCloseStore                   = crypt32.NewProc("CertCloseStore")
-	procCertEnumCertificatesInStore      = crypt32.NewProc("CertEnumCertificatesInStore")
+	procCertFindCertificateInStore       = crypt32.NewProc("CertFindCertificateInStore")
 	procCertFreeCertificateContext       = crypt32.NewProc("CertFreeCertificateContext")
 )
 
@@ -790,14 +791,12 @@ const (
 	certSystemStoreCurrentUser = 0x00010000
 	certStoreAddReplace        = 3
 	certEncodingType           = 0x00000001 | 0x00010001
+	certFindHash               = 0x00010000
 )
 
-type certContext struct {
-	dwCertEncodingType uint32
-	pbCertEncoded      *byte
-	cbCertEncoded      uint32
-	pCertInfo          uintptr
-	hCertStore         uintptr
+type cryptHashBlob struct {
+	cbData uint32
+	pbData *byte
 }
 
 func openUserRootStore() uintptr {
@@ -837,20 +836,21 @@ func isTrustedInUserRoot(der []byte) bool {
 	}
 	defer procCertCloseStore.Call(store, 0)
 
-	var prev uintptr
-	for {
-		ctx, _, _ := procCertEnumCertificatesInStore.Call(store, prev)
-		if ctx == 0 {
-			return false
-		}
-		cc := (*certContext)(unsafe.Pointer(ctx))
-		if cc.pbCertEncoded != nil && cc.cbCertEncoded == uint32(len(der)) &&
-			bytes.Equal(unsafe.Slice(cc.pbCertEncoded, cc.cbCertEncoded), der) {
-			procCertFreeCertificateContext.Call(ctx)
-			return true
-		}
-		prev = ctx
+	sum := sha1.Sum(der)
+	blob := cryptHashBlob{cbData: uint32(len(sum)), pbData: &sum[0]}
+	ctx, _, _ := procCertFindCertificateInStore.Call(
+		store,
+		certEncodingType,
+		0,
+		certFindHash,
+		uintptr(unsafe.Pointer(&blob)),
+		0,
+	)
+	if ctx == 0 {
+		return false
 	}
+	procCertFreeCertificateContext.Call(ctx)
+	return true
 }
 
 func (a *app) serve(ln net.Listener) {

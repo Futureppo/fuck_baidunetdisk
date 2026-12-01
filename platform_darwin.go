@@ -34,7 +34,7 @@ func findClient() (clientInfo, error) {
 	return clientInfo{}, errors.New("未找到百度网盘.app（/Applications）")
 }
 
-func stopClient(c clientInfo) {
+func stopClient(_ clientInfo) {
 	for _, pattern := range []string{"BaiduNetdisk", "百度网盘"} {
 		exec.Command("pkill", "-f", pattern).Run()
 	}

@@ -25,7 +25,7 @@ func findClient() (clientInfo, error) {
 	}, nil
 }
 
-func stopClient(c clientInfo) {
+func stopClient(_ clientInfo) {
 	for _, pattern := range []string{"/opt/baidunetdisk/baidunetdisk", "baidunetdiskhost"} {
 		exec.Command("pkill", "-f", pattern).Run()
 	}
