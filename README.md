@@ -1,7 +1,7 @@
 <h1 align="center">fuck_baidunetdisk</h1>
 
 <p align="center">
-  <strong>百度网盘客户端提速工具</strong><br>
+  <strong>百度网盘客户端加速下载工具</strong><br>
   <sub>无限加速券 · 无限加速时间</sub>
 </p>
 
@@ -36,7 +36,7 @@
 3. **服务条款风险**：使用本工具可能违反百度网盘的用户协议、服务条款或运营规则，可能导致限速、功能受限、会员权益异常、账号被警告或封禁等后果。
 4. **数据与账号风险**：本工具使用本地代理和 HTTPS 中间人证书，并对指定请求进行重写。该机制存在被滥用、配置错误或证书私钥泄露的风险，可能造成下载中断、文件损坏、数据丢失、隐私泄露或账号信息暴露。请勿在不受信任的网络或设备上使用，并自行做好数据备份。
 5. **系统与设备风险**：程序会安装本地 CA 证书、修改客户端代理配置或 `/etc/hosts`、监听本地端口，并结束/重启百度网盘进程，可能与安全软件、防火墙、其他代理或既有证书环境冲突，造成网络异常或系统不稳定。
-6. **合规与法律责任**：请在所在国家或地区法律允许的范围内使用。因使用或无法使用本工具产生的任何直接或间接后果、纠纷或法律责任，均由使用者自行承担，作者及贡献者不承担任何责任。
+6. **法律责任**：请在所在国家或地区法律允许的范围内使用。因使用或无法使用本工具产生的任何直接或间接后果、纠纷或法律责任，均由使用者自行承担，作者及贡献者不承担任何责任。
 7. **无担保**：本工具按“现状”提供，不保证可用性、稳定性、安全性或适用性，不提供任何明示或暗示的担保，也不承诺修复问题或持续更新。
 8. **责任限制**：在适用法律允许的最大范围内，作者及贡献者不对因使用本工具导致的账号损失、数据丢失、设备损坏、收益损失或其他任何直接或间接损失负责。
 9. **使用确认**：程序启动时会展示本声明并要求输入“同意”或 `y` 确认；未确认将直接退出。继续使用视为你已阅读、理解并同意本声明。
@@ -67,7 +67,7 @@
 
 ## 使用
 
-首次运行会显示完整免责声明，必须输入“同意”或 `y` 并回车才会继续，其他输入将直接退出。使用 `-restore` 恢复配置时不需要确认；`-uninstall` 默认需要交互确认，脚本中可加 `-yes` 跳过。
+可使用 `-restore` 恢复配置；`-uninstall` 默认需要交互确认，脚本中可加 `-yes` 跳过。
 
 > [!NOTE]
 > 程序会记录完整请求 URI 和错误响应正文用于诊断。日志可能包含账号标识、签名参数和文件信息，提交 Issue 前请自行脱敏或删除敏感内容。
@@ -79,7 +79,7 @@
 3. 运行程序，输入提速时长；默认 600 秒，建议 300 秒。
 4. 首次运行会弹出证书安装确认，选择“是”以信任本地 CA。
 5. 程序会自动搜索并重启客户端。找不到时，可输入安装目录或 `BaiduNetdisk.exe` 路径，也可以选择自己启动客户端。
-6. 在客户端中点击提速入口并使用提速券。结束后在控制台按回车，程序会恢复代理配置。
+6. 在客户端中点击提速入口并使用提速券。控制台可输入下一张卷的秒数，回车后立即生效，下载结束后在控制台按回车，程序会恢复代理配置。
 
 ### macOS
 
@@ -189,7 +189,7 @@ sudo rm -rf /root/.fuck_baidunetdisk
 
 **macOS/Linux 提示需要 `sudo`**
 
-这两套实现需要修改 `/etc/hosts`、监听 80/443 并安装系统 CA，必须以 root 运行。
+macOS/Linux 两套实现需要修改 `/etc/hosts`、监听 80/443 并安装系统 CA，必须以 root 运行。
 
 **提示 80 或 443 端口被占用**
 
@@ -223,4 +223,13 @@ Windows 会进入路径选择流程。macOS 请确认 App 位于 `/Applications`
 
 本项目采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。允许个人学习、研究、实验、爱好项目以及非商业组织等非商业用途，**禁止任何商业用途**。修改或分发时须保留本协议及 `Required Notice`。
 
-> 该协议限制商业使用，属于 source-available 许可，并非 OSI 定义的开源许可证。
+## Star 历史
+
+<a href="https://star-history.com/#Futureppo/fuck_baidunetdisk&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Futureppo/fuck_baidunetdisk&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Futureppo/fuck_baidunetdisk&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Futureppo/fuck_baidunetdisk&type=Date" />
+  </picture>
+</a>
+

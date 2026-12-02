@@ -1,7 +1,7 @@
 <h1 align="center">fuck_baidunetdisk</h1>
 
 <p align="center">
-  <strong>Baidu Netdisk client acceleration tool</strong><br>
+  <strong>Baidu Netdisk client accelerated download tool</strong><br>
   <sub>Unlimited acceleration tickets · Unlimited acceleration time</sub>
 </p>
 
@@ -36,7 +36,7 @@
 3. **Terms of service risk**: Using this tool may violate Baidu Netdisk's user agreement, terms of service, or operating rules, and may result in rate limiting, restricted features, abnormal membership benefits, warnings, or account bans.
 4. **Data and account risk**: This tool uses a local proxy and an HTTPS man-in-the-middle certificate and rewrites specific requests. This mechanism may be abused, misconfigured, or leak the certificate private key, potentially causing interrupted downloads, corrupted files, data loss, privacy leakage, or exposure of account information. Do not use it on untrusted networks or devices, and back up your data.
 5. **System and device risk**: The program installs a local CA certificate, modifies client proxy settings or `/etc/hosts`, listens on local ports, and terminates/restarts the Baidu Netdisk process. It may conflict with security software, firewalls, other proxies, or existing certificate environments, causing network anomalies or system instability.
-6. **Compliance and legal liability**: Use this tool only where permitted by the laws of your country or region. You are solely responsible for any direct or indirect consequences, disputes, or legal liability arising from the use or inability to use this tool. The author and contributors accept no responsibility.
+6. **Legal liability**: Use this tool only where permitted by the laws of your country or region. You are solely responsible for any direct or indirect consequences, disputes, or legal liability arising from the use or inability to use this tool. The author and contributors accept no responsibility.
 7. **No warranty**: This tool is provided "as is" without warranties of availability, stability, security, or fitness for any purpose, whether express or implied. No commitment is made to fix issues or provide ongoing updates.
 8. **Limitation of liability**: To the maximum extent permitted by applicable law, the author and contributors are not liable for account loss, data loss, device damage, loss of profits, or any other direct or indirect loss caused by using this tool.
 9. **Acceptance**: The program displays this disclaimer at startup and requires you to type `同意` or `y` to confirm; otherwise it exits. Continued use means you have read, understood, and agreed to this disclaimer.
@@ -66,7 +66,7 @@ In practice, a single acceleration ticket slows down after about 5 minutes of do
 
 ## Usage
 
-On first launch, the full disclaimer is shown. You must type `同意` (the Chinese word for "I agree") or `y` and press Enter to continue; any other input exits. `-restore` does not require confirmation; `-uninstall` asks for confirmation unless `-yes` is given.
+Use `-restore` to restore configuration; `-uninstall` asks for confirmation unless `-yes` is given.
 
 > [!NOTE]
 > The program logs complete request URIs and error response bodies for diagnostics. Logs may contain account identifiers, signing parameters, and file information. Redact or remove sensitive data before posting an Issue.
@@ -78,7 +78,7 @@ On first launch, the full disclaimer is shown. You must type `同意` (the Chine
 3. Run the program and enter the acceleration duration. The default is 600 seconds; 300 seconds is recommended.
 4. On first run, a certificate installation prompt appears. Choose "Yes" to trust the local CA.
 5. The program searches for and restarts the client automatically. If it cannot find the client, enter the installation directory or the `BaiduNetdisk.exe` path, or choose to start the client yourself.
-6. Open the acceleration entry in the client and use an acceleration ticket. When finished, press Enter in the console; the program restores the proxy configuration.
+6. Open the acceleration entry in the client and use an acceleration ticket. You can enter the duration for the next ticket in the console; it takes effect immediately after pressing Enter. When downloads finish, press Enter in the console to restore the proxy configuration.
 
 ### macOS
 
@@ -188,7 +188,7 @@ sudo rm -rf /root/.fuck_baidunetdisk
 
 **macOS/Linux asks for `sudo`**
 
-These implementations need to modify `/etc/hosts`, listen on ports 80/443, and install a system CA, so they must run as root.
+The macOS and Linux implementations need to modify `/etc/hosts`, listen on ports 80/443, and install a system CA, so they must run as root.
 
 **Port 80 or 443 is already in use**
 
@@ -222,4 +222,12 @@ Before opening an Issue, make sure you are using the latest Release and provide 
 
 This project is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). Noncommercial use such as personal study, research, experiments, hobby projects, and use by noncommercial organizations is permitted. **Commercial use is strictly prohibited.** The license and `Required Notice` must be retained when modifying or distributing the software.
 
-> This license restricts commercial use. It is a source-available license, not an OSI-approved open-source license.
+## Star History
+
+<a href="https://star-history.com/#Futureppo/fuck_baidunetdisk&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Futureppo/fuck_baidunetdisk&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Futureppo/fuck_baidunetdisk&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Futureppo/fuck_baidunetdisk&type=Date" />
+  </picture>
+</a>
