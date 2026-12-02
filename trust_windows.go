@@ -21,6 +21,7 @@ var (
 	procCertCloseStore                   = crypt32.NewProc("CertCloseStore")
 	procCertEnumCertificatesInStore      = crypt32.NewProc("CertEnumCertificatesInStore")
 	procCertDeleteCertificateFromStore   = crypt32.NewProc("CertDeleteCertificateFromStore")
+	procCertFreeCertificateContext       = crypt32.NewProc("CertFreeCertificateContext")
 )
 
 const (
@@ -31,11 +32,11 @@ const (
 )
 
 type certContext struct {
-	cbCertEncoded uint32
-	pbCertEncoded *byte
-	cbCertInfo    uint32
-	pCertInfo     unsafe.Pointer
-	hCertStore    uintptr
+	dwCertEncodingType uint32
+	pbCertEncoded      *byte
+	cbCertEncoded      uint32
+	pCertInfo          unsafe.Pointer
+	hCertStore         uintptr
 }
 
 type windowsTrust struct{}
@@ -106,6 +107,7 @@ func isTrustedInUserRoot(caPEM []byte) bool {
 			der := unsafe.Slice(cc.pbCertEncoded, cc.cbCertEncoded)
 			s := sha256.Sum256(der)
 			if hex.EncodeToString(s[:]) == fingerprint {
+				procCertFreeCertificateContext.Call(ctx)
 				return true
 			}
 		}
