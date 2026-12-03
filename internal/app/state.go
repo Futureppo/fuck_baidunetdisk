@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"crypto/sha256"
@@ -12,10 +12,10 @@ import (
 	"fuck_baidunetdisk/internal/opstate"
 )
 
-// restoreOperationConfig rolls back the runtime configuration recorded in a
+// RestoreOperationConfig rolls back the runtime configuration recorded in a
 // journal. It does not remove system trust entries and does not delete the
 // journal; callers remove the journal only after every step succeeds.
-func restoreOperationConfig(op *opstate.Operation) error {
+func RestoreOperationConfig(op *opstate.Operation) error {
 	if op == nil {
 		return nil
 	}

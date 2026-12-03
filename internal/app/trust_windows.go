@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package app
 
 import (
 	"crypto/sha256"
@@ -31,12 +31,14 @@ const (
 	certEncodingType           = 0x00000001 | 0x00010001
 )
 
-type certContext struct {
-	dwCertEncodingType uint32
-	pbCertEncoded      *byte
-	cbCertEncoded      uint32
-	pCertInfo          unsafe.Pointer
-	hCertStore         uintptr
+// CertContext mirrors the Windows CERT_CONTEXT layout. It is exported only
+// for layout verification by tests in this module.
+type CertContext struct {
+	DwCertEncodingType uint32
+	PbCertEncoded      *byte
+	CbCertEncoded      uint32
+	PCertInfo          unsafe.Pointer
+	HCertStore         uintptr
 }
 
 type windowsTrust struct{}
@@ -102,9 +104,9 @@ func isTrustedInUserRoot(caPEM []byte) bool {
 	ctx, _, _ := procCertEnumCertificatesInStore.Call(store, 0)
 	for ctx != 0 {
 		// CertEnumCertificatesInStore returns an opaque context handle encoded as uintptr; this reconversion is required by the Windows API (go vet unsafeptr false positive).
-		cc := (*certContext)(unsafe.Pointer(ctx))
-		if cc.pbCertEncoded != nil && cc.cbCertEncoded > 0 {
-			der := unsafe.Slice(cc.pbCertEncoded, cc.cbCertEncoded)
+		cc := (*CertContext)(unsafe.Pointer(ctx))
+		if cc.PbCertEncoded != nil && cc.CbCertEncoded > 0 {
+			der := unsafe.Slice(cc.PbCertEncoded, cc.CbCertEncoded)
 			s := sha256.Sum256(der)
 			if hex.EncodeToString(s[:]) == fingerprint {
 				procCertFreeCertificateContext.Call(ctx)
@@ -129,9 +131,9 @@ func (windowsTrust) Remove(rec *opstate.TrustRecord) error {
 	ctx, _, _ := procCertEnumCertificatesInStore.Call(store, 0)
 	for ctx != 0 {
 		// CertEnumCertificatesInStore returns an opaque context handle encoded as uintptr; this reconversion is required by the Windows API (go vet unsafeptr false positive).
-		cc := (*certContext)(unsafe.Pointer(ctx))
-		if cc.pbCertEncoded != nil && cc.cbCertEncoded > 0 {
-			der := unsafe.Slice(cc.pbCertEncoded, cc.cbCertEncoded)
+		cc := (*CertContext)(unsafe.Pointer(ctx))
+		if cc.PbCertEncoded != nil && cc.CbCertEncoded > 0 {
+			der := unsafe.Slice(cc.PbCertEncoded, cc.CbCertEncoded)
 			sum := sha256.Sum256(der)
 			if hex.EncodeToString(sum[:]) == rec.Fingerprint {
 				ret, _, callErr := procCertDeleteCertificateFromStore.Call(ctx)
@@ -145,3 +147,19 @@ func (windowsTrust) Remove(rec *opstate.TrustRecord) error {
 	}
 	return nil
 }
+
+// OpenUserRootStore exposes the current user's ROOT store for tests.
+func OpenUserRootStore() uintptr { return openUserRootStore() }
+
+// CloseUserRootStore closes a store opened by OpenUserRootStore.
+func CloseUserRootStore(store uintptr) { procCertCloseStore.Call(store, 0) }
+
+// EnumerateFirstUserRootCert returns the first certificate context handle in a
+// store, or 0 when the store is empty. For tests only.
+func EnumerateFirstUserRootCert(store uintptr) uintptr {
+	ctx, _, _ := procCertEnumCertificatesInStore.Call(store, 0)
+	return ctx
+}
+
+// FreeUserRootCertContext frees a context returned by EnumerateFirstUserRootCert.
+func FreeUserRootCertContext(ctx uintptr) { procCertFreeCertificateContext.Call(ctx) }

@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"bufio"
@@ -35,8 +35,8 @@ const (
 	maxRewriteBody   = 8 << 20
 	guideFakeID      = "9000000001"
 	guideFakeEndTime = 1893456000
-	hostsMarkerBegin = "# fuck_baidunetdisk begin"
-	hostsMarkerEnd   = "# fuck_baidunetdisk end"
+	HostsMarkerBegin = "# fuck_baidunetdisk begin"
+	HostsMarkerEnd   = "# fuck_baidunetdisk end"
 )
 
 // Exit codes reported by the program.
@@ -47,11 +47,11 @@ const (
 	ExitRestartFailed = 3
 )
 
-var version = "dev"
+var Version = "dev"
 
 var errUserCancel = errors.New("用户取消")
 
-var stdinReader = bufio.NewReader(os.Stdin)
+var StdinReader = bufio.NewReader(os.Stdin)
 
 var logMu sync.Mutex
 
@@ -106,7 +106,7 @@ func ExitCodeFor(err error) int {
 
 func promptSeconds() int {
 	fmt.Printf("请输入提速时长（秒，默认 %d）：", defaultSeconds)
-	line, _ := stdinReader.ReadString('\n')
+	line, _ := StdinReader.ReadString('\n')
 	line = strings.TrimSpace(line)
 	if line == "" {
 		return defaultSeconds
@@ -121,7 +121,7 @@ func promptSeconds() int {
 
 func pause() {
 	fmt.Print("按回车键退出...")
-	stdinReader.ReadString('\n')
+	StdinReader.ReadString('\n')
 }
 
 func ensureCAAt(path string) (*x509.Certificate, crypto.Signer, []byte, bool, error) {
@@ -286,7 +286,7 @@ func hostOnly(hostport string) string {
 	return hostport
 }
 
-func rewriteTarget(req *http.Request) string {
+func RewriteTarget(req *http.Request) string {
 	host := req.URL.Hostname()
 	if host == "" {
 		host = hostOnly(req.Host)
@@ -399,7 +399,7 @@ type loggingBody struct {
 	once   sync.Once
 }
 
-func newLoggingBody(rc io.ReadCloser, status int) io.ReadCloser {
+func NewLoggingBody(rc io.ReadCloser, status int) io.ReadCloser {
 	return &loggingBody{rc: rc, status: status}
 }
 
@@ -430,12 +430,12 @@ func hostsBlockRange(lines []string) (begin, end int, found bool, err error) {
 	begin, end = -1, -1
 	for i, line := range lines {
 		switch strings.TrimSpace(line) {
-		case hostsMarkerBegin:
+		case HostsMarkerBegin:
 			if begin >= 0 {
 				return -1, -1, false, errors.New("hosts 中存在重复的 begin 标记")
 			}
 			begin = i
-		case hostsMarkerEnd:
+		case HostsMarkerEnd:
 			if end >= 0 {
 				return -1, -1, false, errors.New("hosts 中存在重复的 end 标记")
 			}
@@ -454,9 +454,9 @@ func hostsBlockRange(lines []string) (begin, end int, found bool, err error) {
 	return begin, end, true, nil
 }
 
-// stripHostsBlock removes this tool's marker block from text. When the markers
+// StripHostsBlock removes this tool's marker block from text. When the markers
 // are damaged it returns an error and the original text untouched.
-func stripHostsBlock(text string) (string, bool, error) {
+func StripHostsBlock(text string) (string, bool, error) {
 	lines := strings.Split(text, "\n")
 	begin, end, found, err := hostsBlockRange(lines)
 	if err != nil {
@@ -471,21 +471,21 @@ func stripHostsBlock(text string) (string, bool, error) {
 	return strings.Join(out, "\n"), true, nil
 }
 
-// buildHostsContent prepends this tool's block, replacing any existing block.
-func buildHostsContent(current string) (string, error) {
-	rest, _, err := stripHostsBlock(current)
+// BuildHostsContent prepends this tool's block, replacing any existing block.
+func BuildHostsContent(current string) (string, error) {
+	rest, _, err := StripHostsBlock(current)
 	if err != nil {
 		return "", err
 	}
 	rest = strings.TrimRight(rest, "\n")
 	var b strings.Builder
-	b.WriteString(hostsMarkerBegin)
+	b.WriteString(HostsMarkerBegin)
 	b.WriteString("\n127.0.0.1 ")
 	b.WriteString(clientHost)
 	b.WriteString("\n::1 ")
 	b.WriteString(clientHost)
 	b.WriteString("\n")
-	b.WriteString(hostsMarkerEnd)
+	b.WriteString(HostsMarkerEnd)
 	b.WriteString("\n")
 	if rest != "" {
 		b.WriteString("\n")

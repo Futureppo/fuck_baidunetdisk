@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package main
+package app
 
 import (
 	"bufio"
@@ -65,7 +65,7 @@ type app struct {
 }
 
 func banner() {
-	fmt.Printf("fuck_baidunetdisk %s - 百度网盘提速工具（macOS/Linux）\n", version)
+	fmt.Printf("fuck_baidunetdisk %s - 百度网盘提速工具（macOS/Linux）\n", Version)
 	fmt.Println("作者：Futureppo | 项目地址：https://github.com/Futureppo/fuck_baidunetdisk")
 	fmt.Println()
 	printDisclaimer()
@@ -74,11 +74,7 @@ func banner() {
 	fmt.Println()
 }
 
-func main() {
-	os.Exit(runMain())
-}
-
-func runMain() int {
+func RunMain() int {
 	banner()
 	if os.Geteuid() != 0 {
 		fmt.Println("请使用 sudo 运行，例如：sudo ./fuck_baidunetdisk")
@@ -295,7 +291,7 @@ func (a *app) fail(err error) error {
 	a.closeServers()
 	if a.store != nil {
 		op := a.store.Op()
-		if rerr := restoreOperationConfig(op); rerr != nil {
+		if rerr := RestoreOperationConfig(op); rerr != nil {
 			return &RestoreError{ConfigErr: fmt.Errorf("%w（回滚失败，已保留操作记录：%v）", err, rerr)}
 		}
 		flushDNS()
@@ -318,7 +314,7 @@ func (a *app) consoleLoop() {
 	input := make(chan string)
 	go func() {
 		for {
-			line, err := stdinReader.ReadString('\n')
+			line, err := StdinReader.ReadString('\n')
 			if err != nil {
 				close(input)
 				return
@@ -367,7 +363,7 @@ func (a *app) restoreRun() error {
 		a.procs.Stop(procs)
 	}
 	op := a.store.Op()
-	if err := restoreOperationConfig(op); err != nil {
+	if err := RestoreOperationConfig(op); err != nil {
 		a.logf("恢复配置失败：%v", err)
 		fmt.Println("恢复配置失败，已保留操作记录以便重试：", err)
 		return &RestoreError{ConfigErr: err}
@@ -425,7 +421,7 @@ func prepareStateUnix() error {
 		return err
 	}
 	if op != nil {
-		if err := restoreOperationConfig(op); err != nil {
+		if err := RestoreOperationConfig(op); err != nil {
 			return err
 		}
 		store := opstate.Adopt(journalPathUnix(), op)
@@ -448,7 +444,7 @@ func (a *app) writeHosts() error {
 	if !snap.Exists {
 		return errors.New("/etc/hosts 不存在")
 	}
-	content, err := buildHostsContent(string(snap.Data))
+	content, err := BuildHostsContent(string(snap.Data))
 	if err != nil {
 		return fmt.Errorf("hosts 标记异常，未修改原文件：%w", err)
 	}
@@ -462,8 +458,8 @@ func (a *app) writeHosts() error {
 			Path:         a.hostsPath,
 			Backup:       a.hostsBackup,
 			OriginalHash: snap.SHA256,
-			MarkerBegin:  hostsMarkerBegin,
-			MarkerEnd:    hostsMarkerEnd,
+			MarkerBegin:  HostsMarkerBegin,
+			MarkerEnd:    HostsMarkerEnd,
 			Modified:     true,
 		}
 		o.Steps = append(o.Steps, "hosts")
@@ -473,7 +469,7 @@ func (a *app) writeHosts() error {
 	if err := filetxn.AtomicReplace(a.hostsPath, []byte(content), snap.Mode, snap.UID, snap.GID); err != nil {
 		return err
 	}
-	if ok, err := filetxn.Contains(a.hostsPath, hostsMarkerBegin); err != nil || !ok {
+	if ok, err := filetxn.Contains(a.hostsPath, HostsMarkerBegin); err != nil || !ok {
 		return errors.New("hosts 写入后校验失败")
 	}
 	return nil
@@ -487,7 +483,7 @@ func restoreHostsPath(path string) error {
 	if !snap.Exists {
 		return nil
 	}
-	text, changed, err := stripHostsBlock(string(snap.Data))
+	text, changed, err := StripHostsBlock(string(snap.Data))
 	if err != nil {
 		return fmt.Errorf("hosts 标记异常，未修改原文件：%w", err)
 	}
@@ -549,7 +545,7 @@ func runRestoreUnix(forceHosts bool) int {
 		if procs := recordedProcesses(op); len(procs) > 0 {
 			newProcessManager().Stop(procs)
 		}
-		if err := restoreOperationConfig(op); err != nil {
+		if err := RestoreOperationConfig(op); err != nil {
 			fmt.Println("恢复失败：", err)
 			return ExitIncomplete
 		}
@@ -597,7 +593,7 @@ func runRestoreUnix(forceHosts bool) int {
 func runUninstallUnix(yes bool) int {
 	if !yes {
 		fmt.Print("将恢复运行时配置并移除本工具安装的证书、状态和备份。输入 yes 确认卸载：")
-		line, _ := stdinReader.ReadString('\n')
+		line, _ := StdinReader.ReadString('\n')
 		if answer := strings.ToLower(strings.TrimSpace(line)); answer != "y" && answer != "yes" && answer != "同意" {
 			fmt.Println("已取消卸载。")
 			return ExitOK
@@ -625,7 +621,7 @@ func runUninstallUnix(yes bool) int {
 		if procs := recordedProcesses(op); len(procs) > 0 {
 			newProcessManager().Stop(procs)
 		}
-		if err := restoreOperationConfig(op); err != nil {
+		if err := RestoreOperationConfig(op); err != nil {
 			fmt.Println("恢复运行时配置失败：", err)
 			return ExitIncomplete
 		}
@@ -892,7 +888,7 @@ func (a *app) dialUpstream(ctx context.Context, network, addr string) (net.Conn,
 }
 
 func (a *app) doRequest(req *http.Request) (*http.Response, error) {
-	target := rewriteTarget(req)
+	target := RewriteTarget(req)
 	out := req.Clone(req.Context())
 	out.RequestURI = ""
 	out.Header.Del("Proxy-Connection")
@@ -908,7 +904,7 @@ func (a *app) doRequest(req *http.Request) (*http.Response, error) {
 	}
 	a.logf("响应 %s %s -> %d", out.Method, out.URL.RequestURI(), resp.StatusCode)
 	if resp.StatusCode >= 400 {
-		resp.Body = newLoggingBody(resp.Body, resp.StatusCode)
+		resp.Body = NewLoggingBody(resp.Body, resp.StatusCode)
 	}
 	if target == "" {
 		return resp, nil

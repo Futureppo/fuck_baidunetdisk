@@ -1,38 +1,40 @@
-package opstate
+package tests
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"fuck_baidunetdisk/internal/opstate"
 )
 
 func TestBeginLoadUpdateRemove(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "operation.json")
-	store, err := Begin(path, &Operation{
+	store, err := opstate.Begin(path, &opstate.Operation{
 		Platform: "test",
-		Client:   ClientInfo{Exe: "client.exe"},
+		Client:   opstate.ClientInfo{Exe: "client.exe"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if store.Op().SchemaVersion != SchemaVersion {
+	if store.Op().SchemaVersion != opstate.SchemaVersion {
 		t.Fatalf("schema = %d", store.Op().SchemaVersion)
 	}
 
-	op, err := Load(path)
+	op, err := opstate.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if op == nil || op.Client.Exe != "client.exe" || op.Status != StatusInProgress {
+	if op == nil || op.Client.Exe != "client.exe" || op.Status != opstate.StatusInProgress {
 		t.Fatalf("unexpected op: %+v", op)
 	}
 
-	if err := store.Update(func(o *Operation) {
-		o.Files = append(o.Files, FileRecord{Path: "a", Modified: true})
+	if err := store.Update(func(o *opstate.Operation) {
+		o.Files = append(o.Files, opstate.FileRecord{Path: "a", Modified: true})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	op, err = Load(path)
+	op, err = opstate.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +45,7 @@ func TestBeginLoadUpdateRemove(t *testing.T) {
 	if err := store.Remove(); err != nil {
 		t.Fatal(err)
 	}
-	op, err = Load(path)
+	op, err = opstate.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +55,7 @@ func TestBeginLoadUpdateRemove(t *testing.T) {
 }
 
 func TestLoadMissingIsNil(t *testing.T) {
-	op, err := Load(filepath.Join(t.TempDir(), "none.json"))
+	op, err := opstate.Load(filepath.Join(t.TempDir(), "none.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +69,7 @@ func TestLoadCorruptIsError(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(path); err == nil {
+	if _, err := opstate.Load(path); err == nil {
 		t.Fatal("corrupt journal must not be treated as empty")
 	}
 }
@@ -77,7 +79,7 @@ func TestLegacyMigration(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"exe":"e","root":"r","ini":"i","backup":"b","auto_launch":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st, err := LoadLegacy(path)
+	st, err := opstate.LoadLegacy(path)
 	if err != nil {
 		t.Fatal(err)
 	}

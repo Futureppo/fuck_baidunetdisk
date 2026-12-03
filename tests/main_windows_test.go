@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package tests
 
 import (
 	"bufio"
@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"fuck_baidunetdisk/internal/app"
 	"fuck_baidunetdisk/internal/filetxn"
 	"fuck_baidunetdisk/internal/opstate"
 )
@@ -24,18 +25,18 @@ func TestResolveClientManual(t *testing.T) {
 	t.Setenv("ProgramFiles(x86)", filepath.Join(dir, "pfx86"))
 	t.Setenv("ProgramW6432", filepath.Join(dir, "pf64"))
 
-	old := stdinReader
-	defer func() { stdinReader = old }()
-	stdinReader = bufio.NewReader(strings.NewReader("2\n"))
+	old := app.StdinReader
+	defer func() { app.StdinReader = old }()
+	app.StdinReader = bufio.NewReader(strings.NewReader("2\n"))
 
-	target, err := resolveClient()
+	target, err := app.ResolveClient()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if target.autoLaunch {
+	if target.AutoLaunch {
 		t.Fatal("manual mode should not auto launch")
 	}
-	if target.ini == "" {
+	if target.Ini == "" {
 		t.Fatal("ini path is empty")
 	}
 }
@@ -56,25 +57,25 @@ func TestResolveClientInputPath(t *testing.T) {
 	t.Setenv("ProgramFiles(x86)", filepath.Join(dir, "pfx86"))
 	t.Setenv("ProgramW6432", filepath.Join(dir, "pf64"))
 
-	old := stdinReader
-	defer func() { stdinReader = old }()
-	stdinReader = bufio.NewReader(strings.NewReader("1\n\"" + root + "\"\n"))
+	old := app.StdinReader
+	defer func() { app.StdinReader = old }()
+	app.StdinReader = bufio.NewReader(strings.NewReader("1\n\"" + root + "\"\n"))
 
-	target, err := resolveClient()
+	target, err := app.ResolveClient()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !target.autoLaunch {
+	if !target.AutoLaunch {
 		t.Fatal("expected auto launch")
 	}
-	if !strings.EqualFold(target.exe, exe) {
-		t.Fatalf("unexpected exe: %s", target.exe)
+	if !strings.EqualFold(target.Exe, exe) {
+		t.Fatalf("unexpected exe: %s", target.Exe)
 	}
 }
 
 func TestCleanInputPath(t *testing.T) {
 	t.Setenv("APPDATA", `C:\Users\tester\AppData\Roaming`)
-	got := cleanInputPath("  \"%APPDATA%\\baidu\\BaiduNetdisk\"  ")
+	got := app.CleanInputPath("  \"%APPDATA%\\baidu\\BaiduNetdisk\"  ")
 	want := `C:\Users\tester\AppData\Roaming\baidu\BaiduNetdisk`
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
@@ -82,30 +83,30 @@ func TestCleanInputPath(t *testing.T) {
 }
 
 func TestExitCodeFor(t *testing.T) {
-	if got := ExitCodeFor(nil); got != ExitOK {
+	if got := app.ExitCodeFor(nil); got != app.ExitOK {
 		t.Fatalf("nil = %d", got)
 	}
-	if got := ExitCodeFor(errors.New("boom")); got != ExitFailure {
+	if got := app.ExitCodeFor(errors.New("boom")); got != app.ExitFailure {
 		t.Fatalf("generic = %d", got)
 	}
-	if got := ExitCodeFor(&RestoreError{ConfigErr: errors.New("x")}); got != ExitIncomplete {
+	if got := app.ExitCodeFor(&app.RestoreError{ConfigErr: errors.New("x")}); got != app.ExitIncomplete {
 		t.Fatalf("config = %d", got)
 	}
-	if got := ExitCodeFor(&RestoreError{RestartErr: errors.New("x")}); got != ExitRestartFailed {
+	if got := app.ExitCodeFor(&app.RestoreError{RestartErr: errors.New("x")}); got != app.ExitRestartFailed {
 		t.Fatalf("restart = %d", got)
 	}
 }
 
 func TestHostsBlockRoundTrip(t *testing.T) {
 	original := "127.0.0.1 localhost\n10.0.0.1 example\n"
-	built, err := buildHostsContent(original)
+	built, err := app.BuildHostsContent(original)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(built, hostsMarkerBegin) || !strings.Contains(built, hostsMarkerEnd) {
+	if !strings.Contains(built, app.HostsMarkerBegin) || !strings.Contains(built, app.HostsMarkerEnd) {
 		t.Fatalf("markers missing: %s", built)
 	}
-	rest, changed, err := stripHostsBlock(built)
+	rest, changed, err := app.StripHostsBlock(built)
 	if err != nil || !changed {
 		t.Fatalf("strip: changed=%v err=%v", changed, err)
 	}
@@ -116,16 +117,16 @@ func TestHostsBlockRoundTrip(t *testing.T) {
 
 func TestHostsDamagedMarkers(t *testing.T) {
 	cases := []string{
-		hostsMarkerBegin + "\nfoo\n",
-		hostsMarkerEnd + "\nfoo\n",
-		hostsMarkerEnd + "\nfoo\n" + hostsMarkerBegin + "\n",
-		hostsMarkerBegin + "\n" + hostsMarkerBegin + "\n" + hostsMarkerEnd + "\n",
+		app.HostsMarkerBegin + "\nfoo\n",
+		app.HostsMarkerEnd + "\nfoo\n",
+		app.HostsMarkerEnd + "\nfoo\n" + app.HostsMarkerBegin + "\n",
+		app.HostsMarkerBegin + "\n" + app.HostsMarkerBegin + "\n" + app.HostsMarkerEnd + "\n",
 	}
 	for _, input := range cases {
-		if _, _, err := stripHostsBlock(input); err == nil {
+		if _, _, err := app.StripHostsBlock(input); err == nil {
 			t.Fatalf("expected error for %q", input)
 		}
-		if _, err := buildHostsContent(input); err == nil {
+		if _, err := app.BuildHostsContent(input); err == nil {
 			t.Fatalf("expected build error for %q", input)
 		}
 	}
@@ -146,15 +147,15 @@ func TestRewriteTarget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := rewriteTarget(req); got != c.want {
-			t.Fatalf("rewriteTarget(%s) = %q, want %q", c.url, got, c.want)
+		if got := app.RewriteTarget(req); got != c.want {
+			t.Fatalf("app.RewriteTarget(%s) = %q, want %q", c.url, got, c.want)
 		}
 	}
 }
 
 func TestLoggingBodyPreservesBytes(t *testing.T) {
 	payload := strings.Repeat("error-body-", 1000)
-	body := newLoggingBody(io.NopCloser(strings.NewReader(payload)), http.StatusInternalServerError)
+	body := app.NewLoggingBody(io.NopCloser(strings.NewReader(payload)), http.StatusInternalServerError)
 	got, err := io.ReadAll(body)
 	if err != nil {
 		t.Fatal(err)
@@ -166,17 +167,17 @@ func TestLoggingBodyPreservesBytes(t *testing.T) {
 
 func TestWindowsLock(t *testing.T) {
 	key := "test-lock-" + t.Name()
-	first, err := AcquireLock(key)
+	first, err := app.AcquireLock(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AcquireLock(key); !errors.Is(err, ErrLocked) {
-		t.Fatalf("second acquire = %v, want ErrLocked", err)
+	if _, err := app.AcquireLock(key); !errors.Is(err, app.ErrLocked) {
+		t.Fatalf("second acquire = %v, want app.ErrLocked", err)
 	}
 	if err := first.Release(); err != nil {
 		t.Fatal(err)
 	}
-	third, err := AcquireLock(key)
+	third, err := app.AcquireLock(key)
 	if err != nil {
 		t.Fatalf("re-acquire after release: %v", err)
 	}
@@ -233,7 +234,7 @@ func TestRestoreOperationConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := restoreOperationConfig(op); err != nil {
+	if err := app.RestoreOperationConfig(op); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(ini)

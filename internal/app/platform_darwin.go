@@ -1,6 +1,6 @@
 //go:build darwin
 
-package main
+package app
 
 import (
 	"crypto/sha1"

@@ -1,4 +1,4 @@
-package filetxn
+package tests
 
 import (
 	"os"
@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"fuck_baidunetdisk/internal/filetxn"
 )
 
 func TestTakeBackupRestore(t *testing.T) {
@@ -16,11 +18,11 @@ func TestTakeBackupRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := Take(path)
+	snap, err := filetxn.Take(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !snap.Exists || snap.SHA256 != Hash(original) {
+	if !snap.Exists || snap.SHA256 != filetxn.Hash(original) {
 		t.Fatalf("unexpected snapshot: %+v", snap)
 	}
 
@@ -54,7 +56,7 @@ func TestBackupFailureLeavesOriginal(t *testing.T) {
 	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	snap, err := Take(path)
+	snap, err := filetxn.Take(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,11 +82,11 @@ func TestAppendRemoveBlock(t *testing.T) {
 	}
 	block := "\nTOOL-BLOCK\n"
 
-	changed, err := AppendBlock(path, block)
+	changed, err := filetxn.AppendBlock(path, block)
 	if err != nil || !changed {
 		t.Fatalf("append: changed=%v err=%v", changed, err)
 	}
-	changed, err = AppendBlock(path, block)
+	changed, err = filetxn.AppendBlock(path, block)
 	if err != nil || changed {
 		t.Fatalf("second append should be a no-op: changed=%v err=%v", changed, err)
 	}
@@ -93,7 +95,7 @@ func TestAppendRemoveBlock(t *testing.T) {
 		t.Fatal("block not appended")
 	}
 
-	removed, err := RemoveBlock(path, block)
+	removed, err := filetxn.RemoveBlock(path, block)
 	if err != nil || !removed {
 		t.Fatalf("remove: removed=%v err=%v", removed, err)
 	}
@@ -109,7 +111,7 @@ func TestAtomicReplacePreservesMode(t *testing.T) {
 	if err := os.WriteFile(path, []byte("old"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if err := AtomicReplace(path, []byte("new"), 0o640, -1, -1); err != nil {
+	if err := filetxn.AtomicReplace(path, []byte("new"), 0o640, -1, -1); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
@@ -126,7 +128,7 @@ func TestAtomicReplacePreservesMode(t *testing.T) {
 }
 
 func TestTakeMissing(t *testing.T) {
-	snap, err := Take(filepath.Join(t.TempDir(), "missing"))
+	snap, err := filetxn.Take(filepath.Join(t.TempDir(), "missing"))
 	if err != nil {
 		t.Fatal(err)
 	}
