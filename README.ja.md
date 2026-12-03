@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <a href="README.ja.md">日本語</a>
+  <a href="README.zh-CN.md">简体中文</a> | <a href="README.md">English</a> | <a href="README.ja.md">日本語</a>
 </p>
 
 ---
@@ -221,6 +221,8 @@ Issue を投稿する前に、最新の Release を使用していることを�
 ## ライセンス
 
 本プロジェクトは [PolyForm Noncommercial License 1.0.0](LICENSE) の下で提供されます。個人の学習、研究、実験、趣味のプロジェクト、非営利組織による利用などの非商業利用は許可されます。**商業利用は固く禁止します。** 変更または配布する場合は、本ライセンスと `Required Notice` を保持する必要があります。
+
+コミュニティリンク：[LINUX DO](https://linux.do/)。
 
 ## Star ヒストリー
 
