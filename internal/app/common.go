@@ -32,7 +32,6 @@ import (
 const (
 	clientHost       = "pan.baidu.com"
 	defaultSeconds   = 600
-	maxRewriteBody   = 8 << 20
 	guideFakeID      = "9000000001"
 	guideFakeEndTime = 1893456000
 	HostsMarkerBegin = "# fuck_baidunetdisk begin"
@@ -379,6 +378,69 @@ func consumeBody(duration int64) []byte {
 	}
 	data, _ := json.Marshal(obj)
 	return data
+}
+
+// dropRequestBody consumes an intercepted request body so keep-alive
+// connections stay aligned when the request never reaches upstream.
+func dropRequestBody(req *http.Request) {
+	if req.Body == nil {
+		return
+	}
+	io.Copy(io.Discard, req.Body)
+	req.Body.Close()
+}
+
+// guideBody builds a strategyguideconfig response without contacting upstream.
+// The renderer reads every field below, including the empty arrays, so keeping
+// the full shape avoids script errors on newer clients and keeps older clients
+// working unchanged. rewriteGuide fills in the fake ticket itself.
+func guideBody() []byte {
+	base, _ := json.Marshal(map[string]any{
+		"error_code": 0,
+		"error_msg":  "",
+		"request_id": 0,
+		"sub_code":   0,
+		"config": map[string]any{
+			"content":                 "使用极速下载券可提升下载速度",
+			"sub_content":             "剩余时间 x",
+			"show_content_list":       false,
+			"content_list":            []any{},
+			"content_list_action":     []any{},
+			"button_list":             []any{},
+			"show_scan_qr_button":     false,
+			"pay_after_use":           []any{},
+			"need_show_pay_after_use": 0,
+			"priviledge_info": map[string]any{
+				"priviledge_list": map[string]any{
+					"consume_priviledge_list": []any{},
+				},
+			},
+			"tray_sub_tip": map[string]any{
+				"free_sub_tip": map[string]any{
+					"content":     "你有极速下载券待使用",
+					"content_ext": "你有<em>极速下载券</em>待使用",
+				},
+			},
+		},
+	})
+	return rewriteGuide(base)
+}
+
+// localJSONResponse wraps a locally generated body as a successful upstream response.
+func localJSONResponse(body []byte) *http.Response {
+	header := make(http.Header)
+	header.Set("Content-Type", "application/json; charset=UTF-8")
+	header.Set("Content-Length", strconv.Itoa(len(body)))
+	return &http.Response{
+		Status:        "200 OK",
+		StatusCode:    http.StatusOK,
+		Proto:         "HTTP/1.1",
+		ProtoMajor:    1,
+		ProtoMinor:    1,
+		Header:        header,
+		Body:          io.NopCloser(bytes.NewReader(body)),
+		ContentLength: int64(len(body)),
+	}
 }
 
 func writeProxyError(conn net.Conn, status int, err error) {

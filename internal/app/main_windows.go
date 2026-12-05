@@ -1061,6 +1061,20 @@ func (a *app) handleUpgrade(conn net.Conn, req *http.Request) {
 
 func (a *app) doRequest(req *http.Request, mitm bool) (*http.Response, error) {
 	target := RewriteTarget(req)
+	if target != "" {
+		dropRequestBody(req)
+		a.logf("拦截 %s %s%s", req.Method, req.URL.Hostname(), req.URL.RequestURI())
+		var body []byte
+		switch target {
+		case "guide":
+			body = guideBody()
+			a.logf("已构造提速引导响应")
+		case "consume":
+			body = consumeBody(a.duration.Load())
+			a.logf("已构造消费响应，提速时长 %d 秒", a.duration.Load())
+		}
+		return localJSONResponse(body), nil
+	}
 	out := req.Clone(req.Context())
 	out.RequestURI = ""
 	out.Header.Del("Proxy-Connection")
@@ -1068,9 +1082,6 @@ func (a *app) doRequest(req *http.Request, mitm bool) (*http.Response, error) {
 		out.URL.Scheme = "https"
 		out.URL.Host = clientHost
 		out.Host = clientHost
-	}
-	if target != "" {
-		out.Header.Del("Accept-Encoding")
 	}
 	if strings.EqualFold(out.URL.Hostname(), clientHost) || strings.EqualFold(hostOnly(out.Host), clientHost) {
 		a.logf("请求 %s %s%s", out.Method, out.URL.Hostname(), out.URL.RequestURI())
@@ -1086,42 +1097,5 @@ func (a *app) doRequest(req *http.Request, mitm bool) (*http.Response, error) {
 	if resp.StatusCode >= 400 && strings.EqualFold(out.URL.Hostname(), clientHost) {
 		resp.Body = NewLoggingBody(resp.Body, resp.StatusCode)
 	}
-	if target == "" {
-		return resp, nil
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRewriteBody+1))
-	resp.Body.Close()
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > maxRewriteBody {
-		return nil, errors.New("响应体过大，无法重写")
-	}
-	if ce := resp.Header.Get("Content-Encoding"); ce != "" && !resp.Uncompressed && !strings.EqualFold(ce, "identity") {
-		resp.Body = io.NopCloser(strings.NewReader(string(body)))
-		a.logf("跳过重写：意外的内容编码 %q", ce)
-		return resp, nil
-	}
-
-	switch target {
-	case "guide":
-		body = rewriteGuide(body)
-		a.logf("已重写提速引导响应")
-	case "consume":
-		body = consumeBody(a.duration.Load())
-		resp.StatusCode = http.StatusOK
-		resp.Status = "200 OK"
-		a.logf("已重写消费响应，提速时长 %d 秒", a.duration.Load())
-	}
-
-	resp.Header.Del("Content-Encoding")
-	resp.Header.Del("Content-MD5")
-	resp.Header.Set("Content-Type", "application/json; charset=UTF-8")
-	resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
-	resp.ContentLength = int64(len(body))
-	resp.TransferEncoding = nil
-	resp.Uncompressed = false
-	resp.Body = io.NopCloser(strings.NewReader(string(body)))
 	return resp, nil
 }
