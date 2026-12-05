@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/392561?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-392561" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/392561/daily?language=Go" alt="Futureppo%2Ffuck_baidunetdisk | Trendshift" width="250" height="55"/></a>
+  <a href="https://trendshift.io/repositories/392561?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-392561" target="_blank" rel="noopener noreferrer"><img src="assets/trendshift-go-daily-3.svg" alt="Futureppo%2Ffuck_baidunetdisk | Trendshift" width="250" height="55"/></a>
 </p>
 
 <p align="center">
