@@ -138,7 +138,11 @@ func TestRewriteTarget(t *testing.T) {
 		want string
 	}{
 		{"https://pan.baidu.com/rest/2.0/membership/product?method=strategyguideconfig&sid=22", "guide"},
+		{"https://pan.baidu.com/rest/2.0/membership/privilege?method=consume&type=1", "consume"},
 		{"https://pan.baidu.com/rest/2.0/membership/priviledge?method=consume&type=1", "consume"},
+		{"https://pan.baidu.com/rest/2.0/membership/privilege?method=consume&type=28", ""},
+		{"https://pan.baidu.com/rest/2.0/membership/priviledge?method=consume&type=28", ""},
+		{"https://pan.baidu.com/rest/2.0/membership/privilege?method=query&type=28&status=0%2C1", ""},
 		{"https://pan.baidu.com/rest/2.0/membership/product?method=other&sid=22", ""},
 		{"https://example.com/rest/2.0/membership/product?method=strategyguideconfig&sid=22", ""},
 	}

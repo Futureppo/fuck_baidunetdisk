@@ -299,7 +299,9 @@ func RewriteTarget(req *http.Request) string {
 		if q.Get("method") == "strategyguideconfig" && q.Get("sid") == "22" {
 			return "guide"
 		}
-	case "/rest/2.0/membership/priviledge":
+	// Different client components/versions spell this path both ways. Only
+	// type=1 is the speed-up ticket; leave other privilege types untouched.
+	case "/rest/2.0/membership/privilege", "/rest/2.0/membership/priviledge":
 		if q.Get("method") == "consume" && q.Get("type") == "1" {
 			return "consume"
 		}
