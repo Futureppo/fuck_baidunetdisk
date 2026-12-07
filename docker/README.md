@@ -12,7 +12,7 @@ docker compose build
 docker compose up -d
 ```
 
-Open [http://127.0.0.1:16080/vnc.html](http://127.0.0.1:16080/vnc.html), click **Connect**, and enter the private VNC password from `docker/.vnc-password`. The client initially runs in ordinary direct mode, with no interception. Choose `/downloads` (or the default download symlink) as the download directory.
+Open [http://127.0.0.1:16080/vnc.html](http://127.0.0.1:16080/vnc.html), click **Connect**, and enter the private VNC password from `docker/.vnc-password`. The client initially runs in ordinary direct mode, with no interception. Choose `/downloads` (or the default download symlink) explicitly as the download directory. Files downloaded elsewhere in the container, including directly into `/home/netdisk`, are not part of the persistent download mount. Do not recreate the container while such a transfer is active; copy completed files to the mounted directory first.
 
 Read the full [upstream disclaimer](../README.md#disclaimer). To explicitly enable the proxy in the isolated container:
 

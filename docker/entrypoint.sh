@@ -17,6 +17,13 @@ if [[ $(id -u netdisk) != "$uid" ]]; then usermod -u "$uid" netdisk; fi
 install -d -m 0700 -o netdisk -g netdisk /home/netdisk/.config /home/netdisk/.local/share /run/netdisk
 install -d -m 0700 /run/netdisk-service
 install -d -m 1777 /tmp/.X11-unix
+# The container owns display :1 exclusively. A stopped Xvnc may leave
+# a socket/lock in the writable layer across docker compose restart.
+if pgrep -x Xtigervnc >/dev/null; then
+    echo 'Xvnc already running; refusing to remove its display socket.' >&2
+    exit 1
+fi
+rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 chown netdisk:netdisk /home/netdisk /home/netdisk/.local
 for path in BaiduNetdiskDownload baidunetdiskdownload; do
     ln -sfn /downloads "/home/netdisk/$path"

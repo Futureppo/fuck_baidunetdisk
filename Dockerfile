@@ -21,7 +21,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
       ca-certificates curl libnss3-tools libgtk-3-0 libgtkmm-2.4-1v5 \
-      libnss3 libasound2 libxss1 libxtst6 libnotify4 libsecret-1-0 \
+      libnss3 libasound2 libxss1 libxtst6 libnotify4 libsecret-1-0 libatomic1 \
       libgbm1 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
       libxrandr2 libatspi2.0-0 libatk-bridge2.0-0 libcurl4 libgl1 \
       libpulse0 libx11-xcb1 libxcb-dri3-0 libayatana-appindicator3-1 \
@@ -32,6 +32,11 @@ RUN apt-get update && \
 RUN groupadd -g 1000 netdisk && useradd -m -u 1000 -g 1000 -s /bin/bash netdisk && \
     install -d -o netdisk -g netdisk /downloads /home/netdisk/.config /home/netdisk/.local/share
 COPY --from=client /client/opt/baidunetdisk/ /opt/baidunetdisk/
+# The GUI can launch even when its native download engine cannot load.
+RUN set -eu; for lib in /opt/baidunetdisk/baidunetdisk /opt/baidunetdisk/netdisk_service /opt/baidunetdisk/libkernel.so; do \
+      ldd "$lib" > /tmp/ldd-check; \
+      if grep -F 'not found' /tmp/ldd-check; then echo "Missing native dependency: $lib" >&2; exit 1; fi; \
+    done; rm -f /tmp/ldd-check
 COPY --from=build /out/fuck_baidunetdisk /usr/local/bin/fuck_baidunetdisk
 COPY docker/entrypoint.sh /usr/local/bin/netdisk-entrypoint
 RUN chmod 755 /usr/local/bin/netdisk-entrypoint
