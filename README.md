@@ -104,6 +104,11 @@ sudo ./fuck_baidunetdisk-linux-x64
 
 Use `fuck_baidunetdisk-linux-arm64` on ARM64 devices. After launch, also set the client proxy to "No proxy". When finished, press Enter or `Ctrl+C`; the program restores `/etc/hosts` and restarts the client.
 
+### Docker (isolated Linux desktop)
+
+To run the Linux client and proxy in a container without installing a CA on the host, see [Docker setup](docker/README.md). Acceleration is an explicit opt-in.
+
+
 ## Command-line options
 
 ```text

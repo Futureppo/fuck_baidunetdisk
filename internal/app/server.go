@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/tls"
 	"net"
 	"sync"
 	"time"
@@ -74,6 +75,12 @@ func NewLimitPool(max int) *LimitPool {
 
 func (p *LimitPool) Wrap(ln net.Listener) net.Listener {
 	return &LimitListener{Listener: ln, pool: p}
+}
+
+// WrapTLS limits the raw TCP connections before TLS wrapping, preserving
+// *tls.Conn for net/http's ALPN and HTTP/2 protocol detection.
+func (p *LimitPool) WrapTLS(ln net.Listener, cfg *tls.Config) net.Listener {
+	return tls.NewListener(p.Wrap(ln), cfg)
 }
 
 func (p *LimitPool) CloseAll() { p.tracker.CloseAll() }

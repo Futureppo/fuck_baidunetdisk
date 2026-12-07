@@ -104,6 +104,11 @@ sudo ./fuck_baidunetdisk-linux-x64
 
 ARM64 デバイスでは `fuck_baidunetdisk-linux-arm64` を使用します。起動後も同様に、クライアントのプロキシを「プロキシ不使用」に設定してください。終了後、Enter または `Ctrl+C` を押すと、`/etc/hosts` が復元され、クライアントが再起動されます。
 
+### Docker（隔離された Linux デスクトップ）
+
+ホストの CA や hosts を変更せず、クライアントと本ツールをコンテナで利用するには [Docker セットアップ](docker/README.md) を参照してください。高速化は明示的なオプトインが必要です。
+
+
 ## コマンドラインオプション
 
 ```text

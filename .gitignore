@@ -19,3 +19,9 @@ coverage.*
 # OS
 Thumbs.db
 Desktop.ini
+
+# Local container inputs and data
+/docker/baidunetdisk.deb*
+/docker/.vnc-password
+/downloads/
+/.env

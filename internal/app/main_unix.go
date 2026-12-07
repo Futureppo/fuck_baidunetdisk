@@ -466,7 +466,7 @@ func (a *app) writeHosts() error {
 	}); err != nil {
 		return err
 	}
-	if err := filetxn.AtomicReplace(a.hostsPath, []byte(content), snap.Mode, snap.UID, snap.GID); err != nil {
+	if err := replaceHosts(a.hostsPath, []byte(content), snap.Mode, snap.UID, snap.GID); err != nil {
 		return err
 	}
 	if ok, err := filetxn.Contains(a.hostsPath, HostsMarkerBegin); err != nil || !ok {
@@ -490,7 +490,7 @@ func restoreHostsPath(path string) error {
 	if !changed {
 		return nil
 	}
-	return filetxn.AtomicReplace(path, []byte(text), snap.Mode, snap.UID, snap.GID)
+	return replaceHosts(path, []byte(text), snap.Mode, snap.UID, snap.GID)
 }
 
 func restoreHostsRecord(rec *opstate.HostsRecord) error {
@@ -511,7 +511,7 @@ func applyHostsBackup(path, backup string) error {
 		mode = snap.Mode
 		uid, gid = snap.UID, snap.GID
 	}
-	return filetxn.AtomicReplace(path, data, mode, uid, gid)
+	return replaceHosts(path, data, mode, uid, gid)
 }
 
 func runRestoreUnix(forceHosts bool) int {
@@ -721,7 +721,7 @@ func (a *app) startServers() error {
 	}
 	a.servers = append(a.servers, httpsSrv)
 	a.listeners = append(a.listeners, ln443)
-	go httpsSrv.Serve(a.pool.Wrap(tls.NewListener(ln443, tlsCfg)))
+	go httpsSrv.Serve(a.pool.WrapTLS(ln443, tlsCfg))
 
 	if ln6, err := net.Listen("tcp", "[::1]:80"); err == nil {
 		srv6 := &http.Server{
@@ -745,7 +745,7 @@ func (a *app) startServers() error {
 		if http2.ConfigureServer(srv6, &http2.Server{MaxConcurrentStreams: 128}) == nil {
 			a.servers = append(a.servers, srv6)
 			a.listeners = append(a.listeners, ln6)
-			go srv6.Serve(a.pool.Wrap(tls.NewListener(ln6, tlsCfg)))
+			go srv6.Serve(a.pool.WrapTLS(ln6, tlsCfg))
 		} else {
 			ln6.Close()
 		}

@@ -105,6 +105,11 @@ sudo ./fuck_baidunetdisk-linux-x64
 
 ARM64 设备使用 `fuck_baidunetdisk-linux-arm64`。启动后同样请将客户端代理设置为“不使用代理”。结束后按回车或 `Ctrl+C`，程序会恢复 `/etc/hosts` 并重启客户端。
 
+### Docker（隔离 Linux 桌面）
+
+如需将百度网盘客户端与本工具一起运行在容器内，避免修改宿主机 hosts 和证书信任库，请参阅 [Docker 部署说明](docker/README.md)。提速功能需显式启用。
+
+
 ## 命令行参数
 
 ```text
