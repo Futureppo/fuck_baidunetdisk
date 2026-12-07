@@ -466,7 +466,7 @@ func (a *app) writeHosts() error {
 	}); err != nil {
 		return err
 	}
-	if err := filetxn.AtomicReplace(a.hostsPath, []byte(content), snap.Mode, snap.UID, snap.GID); err != nil {
+	if err := replaceHosts(a.hostsPath, []byte(content), snap.Mode, snap.UID, snap.GID); err != nil {
 		return err
 	}
 	if ok, err := filetxn.Contains(a.hostsPath, HostsMarkerBegin); err != nil || !ok {
@@ -490,7 +490,7 @@ func restoreHostsPath(path string) error {
 	if !changed {
 		return nil
 	}
-	return filetxn.AtomicReplace(path, []byte(text), snap.Mode, snap.UID, snap.GID)
+	return replaceHosts(path, []byte(text), snap.Mode, snap.UID, snap.GID)
 }
 
 func restoreHostsRecord(rec *opstate.HostsRecord) error {
@@ -511,7 +511,7 @@ func applyHostsBackup(path, backup string) error {
 		mode = snap.Mode
 		uid, gid = snap.UID, snap.GID
 	}
-	return filetxn.AtomicReplace(path, data, mode, uid, gid)
+	return replaceHosts(path, data, mode, uid, gid)
 }
 
 func runRestoreUnix(forceHosts bool) int {

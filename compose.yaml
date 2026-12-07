@@ -1,0 +1,55 @@
+services:
+  netdisk:
+    build:
+      context: .
+      args:
+        CLIENT_SHA256: ${CLIENT_SHA256:-6c0a5df4fe90f7f1aa5e07e9a7044e3e4d1b6ccaa7beabdc1f7f9cc25fa3b31c}
+    image: fuck-baidunetdisk:local
+    platform: linux/amd64
+    init: true
+    ports:
+      - "127.0.0.1:${FBN_WEB_PORT:-16080}:6080"
+    environment:
+      FBN_ACCEPT_RISK: "${FBN_ACCEPT_RISK:-no}"
+      FBN_SECONDS: "${FBN_SECONDS:-300}"
+      LOCAL_UID: "${LOCAL_UID:-1000}"
+      LOCAL_GID: "${LOCAL_GID:-1000}"
+      RESOLUTION: "${RESOLUTION:-1440x900}"
+    secrets:
+      - vnc_password
+    volumes:
+      - type: bind
+        source: ${FBN_DOWNLOAD_DIR:-./downloads}
+        target: /downloads
+        bind:
+          create_host_path: false
+      - config:/home/netdisk/.config
+      - data:/home/netdisk/.local/share
+    shm_size: 512m
+    tmpfs:
+      - /run/netdisk-service:rw,noexec,nosuid,nodev,size=32m,mode=0700
+    pids_limit: 1024
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETUID, SETGID, NET_BIND_SERVICE, SYS_PTRACE]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "3", "http://127.0.0.1:6080/vnc.html"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+secrets:
+  vnc_password:
+    file: ./docker/.vnc-password
+
+volumes:
+  config:
+  data:

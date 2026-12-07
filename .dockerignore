@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!go.mod
+!go.sum
+!main.go
+!internal/
+!internal/**
+!docker/
+!docker/entrypoint.sh
+!docker/baidunetdisk.deb
