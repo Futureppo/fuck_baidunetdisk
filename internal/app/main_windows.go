@@ -883,6 +883,7 @@ func (a *app) serveMITM(conn net.Conn) {
 		MinVersion:   tls.VersionTLS12,
 		NextProtos:   []string{"h2", "http/1.1"},
 	})
+	defer tlsConn.Close()
 	tlsConn.SetDeadline(time.Now().Add(handshakeTimeout))
 	if err := tlsConn.Handshake(); err != nil {
 		a.logf("TLS 握手失败：%v", err)
@@ -890,31 +891,34 @@ func (a *app) serveMITM(conn net.Conn) {
 	}
 	tlsConn.SetDeadline(time.Time{})
 
+	// oneConnListener must hand the *tls.Conn to net/http untouched: the
+	// server only inspects ALPN/HTTP/2 state when the accepted conn is a
+	// *tls.Conn, and wrapping it (e.g. in a tracked conn) would silently
+	// disable HTTP/2. Connection lifetime is observed through ConnState.
+	done := make(chan struct{})
+	var doneOnce sync.Once
+	closeDone := func() { doneOnce.Do(func() { close(done) }) }
 	srv := &http.Server{
 		Handler:           http.HandlerFunc(a.handleMITM),
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    maxHeaderBytes,
+		ConnState: func(_ net.Conn, state http.ConnState) {
+			switch state {
+			case http.StateClosed, http.StateHijacked:
+				closeDone()
+			}
+		},
 	}
 	if err := http2.ConfigureServer(srv, &http2.Server{MaxConcurrentStreams: 128}); err != nil {
 		a.logf("HTTP/2 配置失败：%v", err)
-		tlsConn.Close()
 		return
 	}
-	tracked := &trackedConn{Conn: tlsConn, done: make(chan struct{})}
-	srv.Serve(&oneConnListener{conn: tracked})
-	<-tracked.done
-}
-
-type trackedConn struct {
-	net.Conn
-	done chan struct{}
-	once sync.Once
-}
-
-func (c *trackedConn) Close() error {
-	c.once.Do(func() { close(c.done) })
-	return c.Conn.Close()
+	if err := srv.Serve(&oneConnListener{conn: tlsConn}); err != nil && !errors.Is(err, io.EOF) {
+		a.logf("MITM 服务失败：%v", err)
+		closeDone()
+	}
+	<-done
 }
 
 type oneConnListener struct {

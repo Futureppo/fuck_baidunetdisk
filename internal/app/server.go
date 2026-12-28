@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/tls"
 	"net"
 	"sync"
 	"time"
@@ -74,6 +75,15 @@ func NewLimitPool(max int) *LimitPool {
 
 func (p *LimitPool) Wrap(ln net.Listener) net.Listener {
 	return &LimitListener{Listener: ln, pool: p}
+}
+
+// WrapTLS bounds concurrency on the raw TCP listener before layering TLS on
+// top. The order matters: net/http only recognizes *tls.Conn and inspects its
+// negotiated ALPN state when the accepted conn is a *tls.Conn itself. Limiting
+// after tls.NewListener would wrap the *tls.Conn in limitConn and silently
+// disable HTTP/2, so the semaphore must be acquired on the TCP connection.
+func (p *LimitPool) WrapTLS(ln net.Listener, cfg *tls.Config) net.Listener {
+	return tls.NewListener(p.Wrap(ln), cfg)
 }
 
 func (p *LimitPool) CloseAll() { p.tracker.CloseAll() }
