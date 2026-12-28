@@ -895,20 +895,13 @@ func (a *app) serveMITM(conn net.Conn) {
 	// server only inspects ALPN/HTTP/2 state when the accepted conn is a
 	// *tls.Conn, and wrapping it (e.g. in a tracked conn) would silently
 	// disable HTTP/2. Connection lifetime is observed through ConnState.
-	done := make(chan struct{})
-	var doneOnce sync.Once
-	closeDone := func() { doneOnce.Do(func() { close(done) }) }
+	handler, connState, closeDone, done := newMITMConnLifecycle(http.HandlerFunc(a.handleMITM))
 	srv := &http.Server{
-		Handler:           http.HandlerFunc(a.handleMITM),
+		Handler:           handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    maxHeaderBytes,
-		ConnState: func(_ net.Conn, state http.ConnState) {
-			switch state {
-			case http.StateClosed, http.StateHijacked:
-				closeDone()
-			}
-		},
+		ConnState:         connState,
 	}
 	if err := http2.ConfigureServer(srv, &http2.Server{MaxConcurrentStreams: 128}); err != nil {
 		a.logf("HTTP/2 配置失败：%v", err)
@@ -919,6 +912,34 @@ func (a *app) serveMITM(conn net.Conn) {
 		closeDone()
 	}
 	<-done
+}
+
+// newMITMConnLifecycle keeps serveMITM alive until the HTTP connection really
+// finishes. StateHijacked is terminal for net/http, but it does not mean an
+// upgraded tunnel has finished; the handler still owns and uses that conn.
+func newMITMConnLifecycle(handler http.Handler) (http.Handler, func(net.Conn, http.ConnState), func(), <-chan struct{}) {
+	done := make(chan struct{})
+	var doneOnce sync.Once
+	var hijacked atomic.Bool
+	closeDone := func() { doneOnce.Do(func() { close(done) }) }
+
+	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if hijacked.Load() {
+				closeDone()
+			}
+		}()
+		handler.ServeHTTP(w, r)
+	})
+	connState := func(_ net.Conn, state http.ConnState) {
+		switch state {
+		case http.StateClosed:
+			closeDone()
+		case http.StateHijacked:
+			hijacked.Store(true)
+		}
+	}
+	return wrapped, connState, closeDone, done
 }
 
 type oneConnListener struct {
