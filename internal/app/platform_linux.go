@@ -33,6 +33,10 @@ func findClient() (clientInfo, error) {
 	}, nil
 }
 
+// preflightClientResources is a no-op on Linux: client resources are plain
+// directories and the original permission handling already applies.
+func preflightClientResources(string) error { return nil }
+
 type linuxProcess struct{}
 
 func newProcessManager() ProcessManager { return linuxProcess{} }

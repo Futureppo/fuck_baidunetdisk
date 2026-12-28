@@ -42,6 +42,29 @@ func findClient() (clientInfo, error) {
 	return clientInfo{}, errors.New("未找到百度网盘.app（/Applications）")
 }
 
+// preflightClientResources checks that the app bundle accepts file creation
+// before any system-wide change is made. macOS 15 App Management can deny
+// writes even to root; in that case show the exact permission path instead of
+// failing later halfway through the installation.
+func preflightClientResources(resources string) error {
+	err := clientResourcesWriteError(probeDirWritable(resources))
+	if errors.Is(err, ErrClientResourcesNotWritable) {
+		openAppManagementSettings()
+	}
+	return err
+}
+
+// openAppManagementSettings is best effort: failing to open the pane must not
+// change the primary error.
+func openAppManagementSettings() {
+	const pane = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AppBundles"
+	if user := os.Getenv("SUDO_USER"); user != "" && user != "root" {
+		exec.Command("sudo", "-u", user, "open", pane).Run()
+		return
+	}
+	exec.Command("open", pane).Run()
+}
+
 type darwinProcess struct{}
 
 func newProcessManager() ProcessManager { return darwinProcess{} }

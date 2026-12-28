@@ -202,6 +202,10 @@ Stop the service using the port first, such as a local web server, reverse proxy
 
 Make sure the client proxy is set to "No proxy". If it still fails, check whether `cacert.pem` in the client's resource directory contains the local CA, and confirm that the system CA is installed.
 
+**macOS 15 reports `operation not permitted` (failed to update the client certificate bundle)**
+
+This is caused by macOS App Management: even root cannot modify files inside the Baidu Netdisk app bundle. Open "System Settings → Privacy & Security → App Management" and allow the terminal you use (Terminal/iTerm) and `fuck_baidunetdisk`, then run again. The program checks that the app's Resources directory is writable before installing the system CA, so a failed check leaves no system CA behind.
+
 **The Baidu Netdisk client was not found**
 
 Windows enters a path selection flow. On macOS, make sure the app is in `/Applications` or `~/Applications`. On Linux, make sure the client is in `/opt/baidunetdisk`.

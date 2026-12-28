@@ -187,6 +187,12 @@ func (a *app) logf(format string, args ...any) {
 }
 
 func (a *app) run() error {
+	// Fail before any system-wide change if macOS App Management blocks
+	// writing inside the client bundle (issue #7).
+	if err := preflightClientResources(a.client.Resources); err != nil {
+		return err
+	}
+
 	if err := a.startServers(); err != nil {
 		return err
 	}
@@ -236,6 +242,15 @@ func (a *app) run() error {
 	}
 	flushDNS()
 
+	// Update the client certificate bundle first: if macOS App Management
+	// blocks it, no system CA has been installed yet. The file records are
+	// journaled before each write, so a later trust failure rolls them back.
+	if _, err := appendClientCACerts(a.client.Resources, a.caPEM, "\n", func(rec opstate.FileRecord) error {
+		return store.Update(func(o *opstate.Operation) { o.Files = append(o.Files, rec) })
+	}); err != nil {
+		return a.fail(fmt.Errorf("更新客户端证书包失败：%w", err))
+	}
+
 	recs, err := a.trust.Install(TrustContext{
 		CAPEM:           a.caPEM,
 		User:            a.user,
@@ -252,12 +267,6 @@ func (a *app) run() error {
 		return a.fail(err)
 	}
 	a.logf("CA 已安装，系统与客户端已更新信任")
-
-	if _, err := appendClientCACerts(a.client.Resources, a.caPEM, "\n", func(rec opstate.FileRecord) error {
-		return store.Update(func(o *opstate.Operation) { o.Files = append(o.Files, rec) })
-	}); err != nil {
-		return a.fail(fmt.Errorf("更新客户端证书包失败：%w", err))
-	}
 
 	pi, err := a.procs.Start(a.client.Exe, a.client.Root, a.user)
 	if err != nil {
@@ -291,7 +300,7 @@ func (a *app) fail(err error) error {
 	a.closeServers()
 	if a.store != nil {
 		op := a.store.Op()
-		if rerr := RestoreOperationConfig(op); rerr != nil {
+		if rerr := rollbackOperationForFail(op, a.trust); rerr != nil {
 			return &RestoreError{ConfigErr: fmt.Errorf("%w（回滚失败，已保留操作记录：%v）", err, rerr)}
 		}
 		flushDNS()

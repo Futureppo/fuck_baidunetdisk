@@ -203,6 +203,10 @@ macOS/Linux 两套实现需要修改 `/etc/hosts`、监听 80/443 并安装系�
 
 确认客户端代理设置为“不使用代理”。如果仍然失败，检查客户端资源目录下的 `cacert.pem` 是否包含本地 CA，并确认系统 CA 已安装。
 
+**macOS 15 提示 `operation not permitted`（更新客户端证书包失败）**
+
+这是 macOS 的 App 管理（App Management）保护：即使以 root 运行，也不能直接修改百度网盘 App Bundle 内的文件。请打开“系统设置 → 隐私与安全性 → App 管理”，允许你使用的终端（Terminal/iTerm）和 `fuck_baidunetdisk`，然后重新运行。程序会在安装系统 CA 前检查 App 资源目录是否可写，检查失败时不会留下已安装的系统 CA。
+
 **提示未找到百度网盘客户端**
 
 Windows 会进入路径选择流程。macOS 请确认 App 位于 `/Applications` 或 `~/Applications`；Linux 请确认客户端位于 `/opt/baidunetdisk`。
