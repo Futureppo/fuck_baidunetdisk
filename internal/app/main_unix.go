@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -187,6 +188,9 @@ func (a *app) logf(format string, args ...any) {
 }
 
 func (a *app) run() error {
+	if err := probeClientResourcesWritable(a.client.Resources); err != nil {
+		return err
+	}
 	if err := a.startServers(); err != nil {
 		return err
 	}
@@ -236,27 +240,8 @@ func (a *app) run() error {
 	}
 	flushDNS()
 
-	recs, err := a.trust.Install(TrustContext{
-		CAPEM:           a.caPEM,
-		User:            a.user,
-		ClientRoot:      a.client.Root,
-		ClientResources: a.client.Resources,
-	})
-	if err != nil {
-		return a.fail(fmt.Errorf("安装 CA 失败：%w", err))
-	}
-	if err := store.Update(func(o *opstate.Operation) {
-		o.Trust = append(o.Trust, recs...)
-		o.Steps = append(o.Steps, "trust")
-	}); err != nil {
+	if err := a.installTrustAndBundle(); err != nil {
 		return a.fail(err)
-	}
-	a.logf("CA 已安装，系统与客户端已更新信任")
-
-	if _, err := appendClientCACerts(a.client.Resources, a.caPEM, "\n", func(rec opstate.FileRecord) error {
-		return store.Update(func(o *opstate.Operation) { o.Files = append(o.Files, rec) })
-	}); err != nil {
-		return a.fail(fmt.Errorf("更新客户端证书包失败：%w", err))
 	}
 
 	pi, err := a.procs.Start(a.client.Exe, a.client.Root, a.user)
@@ -286,22 +271,65 @@ func (a *app) run() error {
 	return a.cleanup()
 }
 
+// installTrustAndBundle modifies the client bundle before installing the
+// system CA, so a bundle write failure (for example macOS App Management
+// denying changes to another app's bundle) cannot leave a system CA behind.
+func (a *app) installTrustAndBundle() error {
+	if _, err := appendClientCACerts(a.client.Resources, a.caPEM, "\n", func(rec opstate.FileRecord) error {
+		return a.store.Update(func(o *opstate.Operation) { o.Files = append(o.Files, rec) })
+	}); err != nil {
+		return fmt.Errorf("更新客户端证书包失败：%w", err)
+	}
+
+	recs, err := a.trust.Install(TrustContext{
+		CAPEM:           a.caPEM,
+		User:            a.user,
+		ClientRoot:      a.client.Root,
+		ClientResources: a.client.Resources,
+	})
+	if err != nil {
+		return fmt.Errorf("安装 CA 失败：%w", err)
+	}
+	if err := a.store.Update(func(o *opstate.Operation) {
+		o.Trust = append(o.Trust, recs...)
+		o.Steps = append(o.Steps, "trust")
+	}); err != nil {
+		return err
+	}
+	a.logf("CA 已安装，系统与客户端已更新信任")
+	return nil
+}
+
 func (a *app) fail(err error) error {
 	a.logf("错误：%v", err)
 	a.closeServers()
-	if a.store != nil {
-		op := a.store.Op()
-		if rerr := RestoreOperationConfig(op); rerr != nil {
-			return &RestoreError{ConfigErr: fmt.Errorf("%w（回滚失败，已保留操作记录：%v）", err, rerr)}
-		}
-		flushDNS()
-		if a.wasRunning && !a.startedOK {
-			if _, rerr := a.procs.Start(a.client.Exe, a.client.Root, a.user); rerr != nil {
-				err = fmt.Errorf("%w；恢复原客户端运行状态失败：%v", err, rerr)
-			}
-		}
-		a.store.Remove()
+	if a.store == nil {
+		return err
+	}
+	op := a.store.Op()
+	var errs []error
+	errs = append(errs, err)
+	rerr := RestoreOperationConfig(op)
+	if rerr != nil {
+		errs = append(errs, fmt.Errorf("回滚配置失败，已保留操作记录：%v", rerr))
+	} else {
 		cleanupOperation(op)
+	}
+	flushDNS()
+	if rerr := removeTrustRecords(a.trust, op.Trust); rerr != nil {
+		errs = append(errs, fmt.Errorf("回滚系统 CA 失败，已保留操作记录：%v", rerr))
+	}
+	if len(errs) > 1 {
+		// Keep the journal so a later run can retry the failed rollback.
+		return &RestoreError{ConfigErr: errors.Join(errs...)}
+	}
+	if a.wasRunning && !a.startedOK {
+		if _, rerr := a.procs.Start(a.client.Exe, a.client.Root, a.user); rerr != nil {
+			return &RestoreError{ConfigErr: err, RestartErr: fmt.Errorf("恢复原客户端运行状态失败：%v", rerr)}
+		}
+	}
+	if rerr := a.store.Remove(); rerr != nil {
+		return fmt.Errorf("%w；清理操作记录失败：%v", err, rerr)
 	}
 	return err
 }
@@ -402,6 +430,42 @@ func invokingUser() string {
 	}
 	return "root"
 }
+
+// probeClientResourcesWritable verifies that the current process may create
+// and delete a file inside the client's Resources directory. macOS App
+// Management (TCC) can deny writes to another app's bundle even for root, and
+// does so with EPERM; without this preflight the installer would first change
+// hosts and install the system CA and only then fail while updating cacert.pem.
+func probeClientResourcesWritable(resources string) error {
+	if runtime.GOOS != "darwin" || resources == "" {
+		return nil
+	}
+	f, err := os.CreateTemp(resources, ".cacert.pem.speedup-probe.tmp-")
+	if err != nil {
+		if errors.Is(err, fs.ErrPermission) || strings.Contains(strings.ToLower(err.Error()), "operation not permitted") {
+			return &clientResourcesPermissionError{dir: resources, err: err}
+		}
+		return err
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return nil
+}
+
+// clientResourcesPermissionError tells the user how to grant App Management
+// access instead of leaving them with a bare EPERM after a partial install.
+type clientResourcesPermissionError struct {
+	dir string
+	err error
+}
+
+func (e *clientResourcesPermissionError) Error() string {
+	return fmt.Sprintf("无权修改百度网盘客户端文件（%s）：%v\nmacOS 的 App 管理限制了写入其他 App 包内的文件。\n"+
+		"请打开「系统设置 → 隐私与安全性 → App 管理」，为终端（Terminal / iTerm）和 fuck_baidunetdisk 开启权限后重试。", e.dir, e.err)
+}
+
+func (e *clientResourcesPermissionError) Unwrap() error { return e.err }
 
 func journalPathUnix() string {
 	return "/var/lib/fuck_baidunetdisk/operation.json"
@@ -721,7 +785,7 @@ func (a *app) startServers() error {
 	}
 	a.servers = append(a.servers, httpsSrv)
 	a.listeners = append(a.listeners, ln443)
-	go httpsSrv.Serve(a.pool.Wrap(tls.NewListener(ln443, tlsCfg)))
+	go httpsSrv.Serve(a.pool.WrapTLS(ln443, tlsCfg))
 
 	if ln6, err := net.Listen("tcp", "[::1]:80"); err == nil {
 		srv6 := &http.Server{
@@ -745,7 +809,7 @@ func (a *app) startServers() error {
 		if http2.ConfigureServer(srv6, &http2.Server{MaxConcurrentStreams: 128}) == nil {
 			a.servers = append(a.servers, srv6)
 			a.listeners = append(a.listeners, ln6)
-			go srv6.Serve(a.pool.Wrap(tls.NewListener(ln6, tlsCfg)))
+			go srv6.Serve(a.pool.WrapTLS(ln6, tlsCfg))
 		} else {
 			ln6.Close()
 		}

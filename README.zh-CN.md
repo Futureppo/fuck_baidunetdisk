@@ -195,6 +195,10 @@ sudo rm -rf /root/.fuck_baidunetdisk
 
 macOS/Linux 两套实现需要修改 `/etc/hosts`、监听 80/443 并安装系统 CA，必须以 root 运行。
 
+**macOS 报 `operation not permitted`（App 管理 / App Management）**
+
+macOS 13+ 的“App 管理”会阻止一个程序修改其他 App 包内的文件，即使以 root 运行也会被拒绝。请在「系统设置 → 隐私与安全性 → App 管理」中为终端（Terminal / iTerm 等）和 `fuck_baidunetdisk` 开启权限后重试。工具会在安装前预检该目录，权限不足时直接提示并中止，不会残留系统 CA。
+
 **提示 80 或 443 端口被占用**
 
 先停止占用端口的服务，例如本机 Web 服务器、反向代理或 Docker 端口映射。
@@ -238,4 +242,3 @@ Windows 会进入路径选择流程。macOS 请确认 App 位于 `/Applications`
     <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Futureppo/fuck_baidunetdisk&type=Date" />
   </picture>
 </a>
-

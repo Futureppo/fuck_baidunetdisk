@@ -194,6 +194,10 @@ sudo rm -rf /root/.fuck_baidunetdisk
 
 The macOS and Linux implementations need to modify `/etc/hosts`, listen on ports 80/443, and install a system CA, so they must run as root.
 
+**macOS reports `operation not permitted` (App Management)**
+
+macOS 13+ App Management prevents one program from modifying files inside another app's bundle, even when run as root. Enable access for your terminal (Terminal / iTerm) and `fuck_baidunetdisk` in System Settings → Privacy & Security → App Management, then retry. The tool probes the directory before installing and aborts with a clear message instead of leaving a system CA behind.
+
 **Port 80 or 443 is already in use**
 
 Stop the service using the port first, such as a local web server, reverse proxy, or Docker port mapping.
